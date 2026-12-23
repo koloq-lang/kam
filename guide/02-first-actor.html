@@ -1,0 +1,352 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Koloq contributors
+     SPDX-License-Identifier: MIT OR Apache-2.0
+     The frame of every page of the site of KAM (that of koloq.org, src/layouts/Page.astro).
+     site/build_site.kq replaces each @@NAME@@; ../ is the way back to the root of the
+     site from the page ("", "../"), so that the site works under any address. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>2. Your first actor on the bus — KAM</title>
+    <meta name="description" content="An actor goes on the bus in four steps:" />
+    <link rel="canonical" href="https://koloq-lang.github.io/kam/guide/02-first-actor.html" />
+    <link rel="icon" type="image/svg+xml" href="../assets/brand/koloq_mesh_favicon.svg" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <meta property="og:title" content="2. Your first actor on the bus — KAM" />
+    <meta property="og:description" content="An actor goes on the bus in four steps:" />
+    <script>
+      try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="../index.html"><img src="../assets/brand/koloq_mesh_mark.svg" width="32" height="32" alt="" /><span class="word">koloq</span> <span class="kam">KAM</span></a>
+        <nav aria-label="Main">
+          <a href="../guide/index.html" aria-current="page">Guide</a>
+          <a href="../examples/index.html">Examples</a>
+          <a href="../api/kam/index.html">API</a>
+          <a href="../install.html">Install</a>
+          <a href="https://github.com/koloq-lang/kam">GitHub</a>
+          <a href="https://koloq.org/">Koloq</a>
+        </nav>
+        <button id="theme" type="button" aria-label="Switch between light and dark">◐</button>
+      </div>
+    </header>
+    <main id="content">
+<div class="wrap prose doc">
+<h1>2. Your first actor on the bus</h1>
+<p>An actor goes on the bus in four steps:</p>
+<ol>
+<li>its <strong>contract</strong>, an <code>actor interface</code>: what other programs may call;</li>
+<li>its <strong>class</strong>, which extends <code>kam.BusActor</code> and implements the contract;</li>
+<li>its <strong>name</strong>, declared in the manifest of its package (<code>[[bus.actor]]</code>);</li>
+<li>its <strong>connection</strong>: the program creates the actor with <code>spawn</code>, then connects it to a bus
+under its name. From then on the actor is reachable by that name.</li>
+</ol>
+<p>This chapter does it first on the bus of a process, which needs nothing but your program,
+then on the bus of your session, where two programs talk.</p>
+<h2 id="a-package-that-uses-kam">A package that uses KAM</h2>
+<p>The library <code>kam</code> is not in a registry yet: your package depends on it by git and tag,
+from the repository of KAM, and <code>subdir</code> names the package of the repository that is the
+library. The examples of the repository depend on <code>kam</code> by a path instead, so that they are
+tested against the current code: copy the dependency as it is written here and in their pages,
+not the path. Until the tag <code>v0.1.0</code> is published, write <code>branch = &quot;main&quot;</code> in place of
+<code>tag = &quot;v0.1.0&quot;</code>. The package <code>counter</code>:</p>
+<pre><code class="language-text">counter/
+  koloq.toml
+  src/main.kq
+</code></pre>
+<p>Its manifest, <code>counter/koloq.toml</code>:</p>
+<pre><code class="language-toml"><span class="nc">[package]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;counter&quot;</span>
+<span class="nf">version</span> <span class="o">=</span> <span class="s">&quot;0.1.0&quot;</span>
+<span class="nf">targets</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;kqx&quot;</span><span class="p">]</span>
+
+<span class="nc">[dependencies]</span>
+<span class="nf">kam</span> <span class="o">=</span> <span class="p">{</span> <span class="nf">git</span> <span class="o">=</span> <span class="s">&quot;https://github.com/koloq-lang/kam&quot;</span><span class="p">,</span> <span class="nf">tag</span> <span class="o">=</span> <span class="s">&quot;v0.1.0&quot;</span><span class="p">,</span> <span class="nf">subdir</span> <span class="o">=</span> <span class="s">&quot;kam&quot;</span> <span class="p">}</span>
+
+<span class="nc">[resolution]</span>
+<span class="nf">allow_global_libs</span> <span class="o">=</span> <span class="kc">false</span>
+
+<span class="c1"># The package deploys its manifest with its resources: KAM reads the names from it.</span>
+<span class="nc">[resources]</span>
+<span class="nf">dir</span> <span class="o">=</span> <span class="s">&quot;.&quot;</span>
+<span class="nf">include</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;/koloq.toml&quot;</span><span class="p">]</span>
+
+<span class="c1"># The names the package publishes.</span>
+<span class="nc">[[bus.actor]]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;counter&quot;</span>
+<span class="nf">class</span> <span class="o">=</span> <span class="s">&quot;Counter&quot;</span>
+<span class="nf">kind</span> <span class="o">=</span> <span class="s">&quot;single&quot;</span>
+</code></pre>
+<p>And its program, <code>counter/src/main.kq</code>:</p>
+<pre><code class="language-koloq"><span class="kn">program</span> <span class="n">counter</span>
+
+<span class="kn">import</span> <span class="n">io</span>
+<span class="kn">import</span> <span class="n">kam</span>
+
+<span class="sd">/# What other programs know of a counter: its contract. #/</span>
+<span class="kd">actor</span> <span class="kd">interface</span> <span class="n">CounterApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">add</span><span class="p">(</span><span class="n">n</span> <span class="p">:</span> <span class="kt">int32</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">int32</span>
+    <span class="kd">fn</span> <span class="nf">total</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">int32</span>
+<span class="p">}</span>
+
+<span class="sd">/# A counter, on the bus. #/</span>
+<span class="kd">actor</span> <span class="kd">class</span> <span class="nc">Counter</span> <span class="k">extends</span> <span class="nc">kam</span><span class="p">.</span><span class="n">BusActor</span> <span class="kd">implements</span> <span class="n">CounterApi</span> <span class="p">{</span>
+    <span class="k">private</span> <span class="kd">var</span> <span class="n">sum</span> <span class="p">:</span> <span class="kt">int32</span> <span class="o">=</span> <span class="mi">0</span>
+
+    <span class="kd">fn</span> <span class="nf">add</span><span class="p">(</span><span class="n">n</span> <span class="p">:</span> <span class="kt">int32</span><span class="p">)</span> <span class="kd">var</span> <span class="o">-&gt;</span> <span class="kt">int32</span> <span class="p">{</span>
+        <span class="bp">self</span><span class="p">.</span><span class="n">sum</span> <span class="o">=</span> <span class="bp">self</span><span class="p">.</span><span class="n">sum</span> <span class="o">+</span> <span class="n">n</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="p">.</span><span class="n">sum</span>
+    <span class="p">}</span>
+
+    <span class="kd">fn</span> <span class="nf">total</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">int32</span> <span class="p">{</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="p">.</span><span class="n">sum</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+
+<span class="kd">fn</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">int32</span> <span class="p">{</span>
+    <span class="kd">val</span> <span class="n">bus</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">Bus</span> <span class="o">=</span> <span class="n">kam</span><span class="p">.</span><span class="n">open</span><span class="p">(</span><span class="n">kam</span><span class="p">.</span><span class="n">Scope</span><span class="p">.</span><span class="n">PROCESS</span><span class="p">)</span>
+
+    <span class="c1">// Publish: the program creates its actor, then connects it under its declared name.</span>
+    <span class="kd">val</span> <span class="n">counter</span> <span class="p">:</span> <span class="n">Counter</span> <span class="o">=</span> <span class="k">spawn</span><span class="o">&lt;</span><span class="n">Counter</span><span class="o">&gt;</span><span class="p">(</span><span class="p">)</span>
+    <span class="n">_</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">connect</span><span class="o">&lt;</span><span class="n">CounterApi</span><span class="o">&gt;</span><span class="p">(</span><span class="n">counter</span><span class="p">,</span> <span class="s">&quot;kam:counter&quot;</span><span class="p">)</span>
+
+    <span class="c1">// Find, then call: by the name, through the contract.</span>
+    <span class="kd">val</span> <span class="n">found</span> <span class="p">:</span> <span class="n">CounterApi</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">lookup</span><span class="o">&lt;</span><span class="n">CounterApi</span><span class="o">&gt;</span><span class="p">(</span><span class="s">&quot;kam:counter&quot;</span><span class="p">)</span>
+    <span class="n">_</span> <span class="o">=</span> await <span class="n">found</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
+    <span class="kd">val</span> <span class="n">sum</span> <span class="p">:</span> <span class="kt">int32</span> <span class="o">=</span> await <span class="n">found</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span>
+    <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="s">&quot;the total is {sum}, at {kam.url_of(found)}&quot;</span><span class="p">)</span>
+
+    <span class="kd">val</span> <span class="n">info</span> <span class="p">:</span> <span class="kd">struct</span> <span class="nc">kam</span><span class="p">.</span><span class="n">NameInfo</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">describe</span><span class="p">(</span><span class="s">&quot;kam:counter&quot;</span><span class="p">)</span>
+    <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="s">&quot;&#x27;{info.name}&#x27; is a {info.kind} name of the package {info.package}&quot;</span><span class="p">)</span>
+
+    <span class="c1">// Withdraw: nobody holds the name any more.</span>
+    <span class="n">bus</span><span class="p">.</span><span class="n">disconnect</span><span class="p">(</span><span class="s">&quot;kam:counter&quot;</span><span class="p">)</span>
+    <span class="k">try</span> <span class="p">{</span>
+        <span class="n">_</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">lookup</span><span class="o">&lt;</span><span class="n">CounterApi</span><span class="o">&gt;</span><span class="p">(</span><span class="s">&quot;kam:counter&quot;</span><span class="p">)</span>
+    <span class="p">}</span> <span class="k">catch</span> <span class="p">(</span><span class="n">e</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">UnknownIdentityException</span><span class="p">)</span> <span class="p">{</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="s">&quot;withdrawn: {e.message}&quot;</span><span class="p">)</span>
+    <span class="p">}</span>
+    <span class="k">return</span> <span class="mi">0</span>
+<span class="p">}</span>
+</code></pre>
+<p>Run it from <code>counter/</code> with <code>koloq run</code>. It prints:</p>
+<!-- guide: output -->
+<pre><code class="language-text">the total is 5, at kam://process/default/counter
+'counter' is a single name of the package counter
+withdrawn: nobody holds the single name 'counter'
+</code></pre>
+<p>The build also warns <code>koloq.toml: [bus] has no effect</code>: the build of Koloq this version of
+KAM is checked with does not know the table yet, and leaves it to KAM, which reads it from
+the deployed manifest. This is why the package deploys its own <code>koloq.toml</code> with its
+resources (<code>[resources]</code>): without it, KAM knows no name of the package, and <code>connect</code>
+raises <code>NameMismatchException</code>.</p>
+<h2 id="the-manifest-busactor">The manifest: <code>[[bus.actor]]</code></h2>
+<p>A name is published only if the package of the actor declares it. Each element of
+<code>[[bus.actor]]</code> declares one name:</p>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>what it says</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>the published name: segments of lowercase ASCII letters, digits, <code>_</code> and <code>-</code>, each starting with a letter, joined by dots (<code>counter</code>, <code>kitchen.oven</code>); 128 characters at most</td>
+</tr>
+<tr>
+<td><code>class</code></td>
+<td>the actor class, relative to the module of the package (<code>Oven</code>, <code>web.Gateway</code>)</td>
+</tr>
+<tr>
+<td><code>kind</code></td>
+<td><code>&quot;single&quot;</code>, <code>&quot;group&quot;</code>, <code>&quot;on-demand&quot;</code>, <code>&quot;actor-pool&quot;</code> (chapter 3); <code>&quot;private&quot;</code> is for nomads only, after tier 0</td>
+</tr>
+<tr>
+<td><code>factory</code></td>
+<td>the function that makes one actor: for a name on demand <code>fn (key : string) -&gt; TheClass</code>, given the instance key; for an actor pool <code>fn () -&gt; TheClass</code></td>
+</tr>
+</tbody>
+</table>
+<p>A class has one name, and a name one class. KAM reads the manifest when the bus is opened:
+a key it does not know, a missing <code>name</code>, <code>class</code> or <code>kind</code>, a kind that is not one of
+these, a name declared twice by the packages of one program, are refused by
+<code>BusUnavailableException</code>, whose message names the package, and the line when there is
+one. In this version KAM accepts, without using them, the keys <code>handover</code>, <code>prepare</code>,
+<code>handover_parallel</code> and <code>expose</code>, which come with later tiers; and it does not check
+<code>factory</code> yet (present where it has no use, or missing where it is needed).</p>
+<p>Name your published names after your package (<code>kitchen.oven</code>, <code>bakery.order</code>): the names of
+all the packages of a program, and of all the programs of a bus, share one directory.</p>
+<h2 id="opening-a-bus">Opening a bus</h2>
+<pre><code class="language-koloq"><span class="kn">module</span> <span class="n">guide_open</span>
+
+<span class="kn">import</span> <span class="n">kam</span>
+
+<span class="sd">/# The two buses of tier 0. #/</span>
+<span class="kd">fn</span> <span class="nf">both</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">array</span><span class="o">&lt;</span><span class="n">kam</span><span class="p">.</span><span class="n">Bus</span><span class="o">&gt;</span> <span class="p">{</span>
+    <span class="kd">val</span> <span class="n">mine</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">Bus</span> <span class="o">=</span> <span class="n">kam</span><span class="p">.</span><span class="n">open</span><span class="p">(</span><span class="n">kam</span><span class="p">.</span><span class="n">Scope</span><span class="p">.</span><span class="n">PROCESS</span><span class="p">)</span>    <span class="c1">// `process`: this program alone</span>
+    <span class="kd">val</span> <span class="n">session</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">Bus</span> <span class="o">=</span> <span class="n">kam</span><span class="p">.</span><span class="n">open</span><span class="p">(</span><span class="p">)</span>                  <span class="c1">// `local`: the programs of my session</span>
+    <span class="k">return</span> <span class="p">[</span><span class="n">mine</span><span class="p">,</span> <span class="n">session</span><span class="p">]</span>
+<span class="p">}</span>
+</code></pre>
+<p><code>kam.open()</code> gives the bus of the place the program runs in: at tier 0, the bus of the
+user's session (<code>kam.Scope.SESSION</code>). There is never a silent fallback to the bus of the
+process: a program that cannot join the session gets <code>kam.BusUnavailableException</code>, whose
+message says why.</p>
+<p>A <code>Bus</code> is not built and not sent in a message: a program gets it from <code>kam.open</code>, an actor
+from <code>self.bus()</code>, the bus it is connected to.</p>
+<h2 id="the-verbs-of-the-bus">The verbs of the bus</h2>
+<p>Every verb takes an <strong>actor URL</strong>. In your code it is relative: <code>kam:counter</code>, or with an
+instance key, <code>kam:light/kitchen</code>. Build one with <code>kam.url(name)</code> or <code>kam.url(name, key)</code>,
+which checks the name and escapes the key: never join strings to make an URL. The absolute
+form, <code>kam://process/default/counter</code>, names the bus and the namespace as well; it is the
+form to keep or to hand over, and <code>kam.url_of(reference)</code> gives it.</p>
+<table>
+<thead>
+<tr>
+<th>verb</th>
+<th>what it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>connect&lt;I&gt;(actor, url)</code></td>
+<td>gives the identity <code>url</code> to an actor your program created; returns it as an <code>I</code></td>
+</tr>
+<tr>
+<td><code>disconnect(url)</code></td>
+<td>withdraws that identity; the actor goes on, but is no longer reachable by the bus</td>
+</tr>
+<tr>
+<td><code>lookup&lt;I&gt;(url)</code></td>
+<td>asks the directory for a single actor, or for the instance of a group its key names</td>
+</tr>
+<tr>
+<td><code>get&lt;I&gt;(url)</code></td>
+<td>makes a reference from an identity: the verb of the names on demand and of the actor pool</td>
+</tr>
+<tr>
+<td><code>resolve&lt;I&gt;(url)</code></td>
+<td><code>get</code> or <code>lookup</code>, by the kind of the name: for an URL whose kind you do not know</td>
+</tr>
+<tr>
+<td><code>instances&lt;I&gt;(url)</code>, <code>count(url)</code></td>
+<td>the instances of a group, by pages, and their number</td>
+</tr>
+<tr>
+<td><code>describe(url)</code></td>
+<td>what the directory says of a name: its kind, its package</td>
+</tr>
+<tr>
+<td><code>name()</code>, <code>scope()</code>, <code>caller()</code></td>
+<td>the name of the bus, its scope, and the caller it acts as</td>
+</tr>
+</tbody>
+</table>
+<p><code>I</code> is always an <code>actor interface</code>. A reference is typed by the contract, never by the
+class: the program that calls depends on the contract only.</p>
+<p><code>connect</code> refuses, by an exception that says why, a name that is not the one the manifest
+declares for the class (<code>NameMismatchException</code>), an identity another actor holds
+(<code>IdentityTakenException</code>), an actor already connected (<code>AlreadyConnectedException</code>), a
+class that does not implement <code>I</code> (<code>ContractNotImplementedException</code>), and a name whose kind
+does not take <code>connect</code> (<code>WrongKindException</code>, chapter 3).</p>
+<h2 id="on-the-bus-of-your-session">On the bus of your session</h2>
+<p>Two programs of yours talk on the bus <code>local</code>. The example <code>session</code> of the repository is
+one program that plays both parts: <code>serve</code> publishes a greeter, any other argument calls
+it. Its manifest declares the name:</p>
+<!-- guide: excerpt examples/session/koloq.toml -->
+<pre><code class="language-toml"><span class="c1"># The package deploys its manifest: the bus reads the published names from it.</span>
+<span class="nc">[resources]</span>
+<span class="nf">dir</span> <span class="o">=</span> <span class="s">&quot;.&quot;</span>
+<span class="nf">include</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;/koloq.toml&quot;</span><span class="p">]</span>
+
+<span class="nc">[[bus.actor]]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;greeter&quot;</span>
+<span class="nf">class</span> <span class="o">=</span> <span class="s">&quot;Greeter&quot;</span>
+<span class="nf">kind</span> <span class="o">=</span> <span class="s">&quot;single&quot;</span>
+</code></pre>
+<p>Its actor reads who calls it (chapter 4):</p>
+<!-- guide: excerpt examples/session/src/main.kq -->
+<pre><code class="language-koloq"><span class="kd">actor</span> <span class="kd">interface</span> <span class="n">GreeterApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">greet</span><span class="p">(</span><span class="n">name</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">string</span>
+<span class="p">}</span>
+
+<span class="kd">actor</span> <span class="kd">class</span> <span class="nc">Greeter</span> <span class="k">extends</span> <span class="nc">kam</span><span class="p">.</span><span class="n">BusActor</span> <span class="kd">implements</span> <span class="n">GreeterApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">greet</span><span class="p">(</span><span class="n">name</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">string</span> <span class="p">{</span>
+        <span class="k">return</span> <span class="s">&quot;hello {name}, from the session of {self.caller().principal}&quot;</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+</code></pre>
+<p>And its main program opens the bus of the session, then publishes or calls:</p>
+<!-- guide: excerpt examples/session/src/main.kq -->
+<pre><code class="language-koloq">    <span class="k">try</span> <span class="p">{</span>
+        <span class="kd">val</span> <span class="n">bus</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">Bus</span> <span class="o">=</span> <span class="n">kam</span><span class="p">.</span><span class="n">open</span><span class="p">(</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">args</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="s">&quot;serve&quot;</span> <span class="p">{</span>
+            <span class="kd">val</span> <span class="n">greeter</span> <span class="p">:</span> <span class="n">Greeter</span> <span class="o">=</span> <span class="k">spawn</span><span class="o">&lt;</span><span class="n">Greeter</span><span class="o">&gt;</span><span class="p">(</span><span class="p">)</span>
+            <span class="n">_</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">connect</span><span class="o">&lt;</span><span class="n">GreeterApi</span><span class="o">&gt;</span><span class="p">(</span><span class="n">greeter</span><span class="p">,</span> <span class="s">&quot;kam:greeter&quot;</span><span class="p">)</span>
+            <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="s">&quot;greeter is on the bus {bus.name()}&quot;</span><span class="p">)</span>
+            <span class="c1">// The program has published a name: it serves until it is stopped.</span>
+            <span class="k">return</span> <span class="mi">0</span>
+        <span class="p">}</span>
+        <span class="kd">val</span> <span class="n">greeter</span> <span class="p">:</span> <span class="n">GreeterApi</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">lookup</span><span class="o">&lt;</span><span class="n">GreeterApi</span><span class="o">&gt;</span><span class="p">(</span><span class="s">&quot;kam:greeter&quot;</span><span class="p">)</span>
+        <span class="kd">val</span> <span class="n">said</span> <span class="p">:</span> <span class="kt">string</span> <span class="o">=</span> await <span class="n">greeter</span><span class="p">.</span><span class="n">greet</span><span class="p">(</span><span class="n">args</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="p">)</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="n">said</span><span class="p">)</span>
+    <span class="p">}</span> <span class="k">catch</span> <span class="p">(</span><span class="n">e</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">BusUnavailableException</span><span class="p">)</span> <span class="p">{</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">eprintln</span><span class="p">(</span><span class="s">&quot;session: {e.message}&quot;</span><span class="p">)</span>
+        <span class="k">return</span> <span class="mi">1</span>
+    <span class="p">}</span> <span class="k">catch</span> <span class="p">(</span><span class="n">e</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">UnknownIdentityException</span><span class="p">)</span> <span class="p">{</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">eprintln</span><span class="p">(</span><span class="s">&quot;session: nobody serves &#x27;greeter&#x27; in this session: start `session serve` first&quot;</span><span class="p">)</span>
+        <span class="k">return</span> <span class="mi">1</span>
+    <span class="p">}</span>
+</code></pre>
+<p>The code is the code of the bus of a process; only <code>kam.open()</code> changed. Run it from the
+root of the repository:</p>
+<pre><code class="language-sh"><span class="nf">koloq</span> build
+<span class="nf">kqvm</span> <span class="nb">--host</span> <span class="nb">--node</span> greeter target/debug/session.kqx serve <span class="o">&amp;</span>   <span class="c1"># publishes `greeter`</span>
+<span class="nf">kqvm</span> <span class="nb">--host</span> <span class="nb">--node</span> caller  target/debug/session.kqx Ada       <span class="c1"># hello Ada, from the session of &lt;you&gt;</span>
+</code></pre>
+<p>What happens:</p>
+<ul>
+<li><strong>Each program is a node of the virtual machine</strong>, started with <code>kqvm --host --node NAME</code>,
+the name being its own in the session (<code>greeter</code>, <code>caller</code>). <code>koloq run</code> starts no node:
+a program started by it gets <code>BusUnavailableException</code>, which says so.</li>
+<li><strong>The first program that opens the bus starts the agent</strong> of your session, <code>kamagent</code>, as
+the node <code>kamagent</code>. The agent holds the directory of the names, and stops by itself once
+no program uses it (chapter 5). The program starts the agent <code>KAM_AGENT</code> names, else the
+<code>kamagent.kqx</code> built beside the program, else <code>kamagent</code> on the <code>PATH</code>: a program of a
+package built outside the KAM repository names it, <code>KAM_AGENT=&lt;the absolute path of kam/target/debug/kamagent.kqx&gt;</code>.</li>
+<li><strong><code>connect</code> publishes the name</strong> in the directory of the session; <code>lookup</code> in the other
+program finds it there, and gives a reference to the actor of the first program.</li>
+<li><strong>The call goes straight from one program to the other</strong>, on a local socket; it does not
+pass through the agent.</li>
+<li><strong>A program that connected an actor to this bus serves until its process ends</strong>, even
+once <code>main</code> has returned: stop it with a signal, or <code>os.exit</code>. When it ends, its names are
+withdrawn, and a <code>lookup</code> of them raises <code>UnknownIdentityException</code>.</li>
+</ul>
+<p>Two programs of the session cannot hold one identity: the second <code>connect</code> raises
+<code>IdentityTakenException</code>.</p>
+<nav class="pager" aria-label="Chapters"><a class="prev" href="01-kam-and-tier-0.html">← 1. KAM and tier 0</a><a class="next" href="03-kinds-of-names.html">3. Kinds of names →</a></nav>
+</div>
+
+    </main>
+    <footer>
+      <div class="wrap">
+        <p>Copyright © 2026 Koloq contributors. MIT OR Apache-2.0. KAM 0.1.0 · <a href="https://github.com/koloq-lang/kam">Source on GitHub</a> · <a href="https://koloq.org/">Koloq</a></p>
+      </div>
+    </footer>
+    <script>
+      document.getElementById('theme').addEventListener('click', () => {
+        const root = document.documentElement;
+        const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        root.dataset.theme = dark ? 'light' : 'dark';
+        try { localStorage.setItem('theme', root.dataset.theme); } catch {}
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,1297 @@
+[
+  {
+    "id": "BusActor",
+    "name": "BusActor",
+    "kind": "actor",
+    "summary": "An actor that goes on a bus: the base class of every actor a package publishes. Connected under a name its manifest declares (`Bus.connect`), it is reached by its contracts, the `actor interface`s it implements.",
+    "url": "BusActor/index.html"
+  },
+  {
+    "id": "BusActor::bus",
+    "name": "bus",
+    "kind": "method",
+    "summary": "The bus of this actor: the one it is connected to. An actor that is not connected has the bus of the place its program runs in, as `kam.open()` gives it.",
+    "url": "BusActor/bus.html"
+  },
+  {
+    "id": "BusActor::caller",
+    "name": "caller",
+    "kind": "method",
+    "summary": "The caller of the message being handled, as the runtime established it; in a hook, the caller of what set it off -- the runtime, for a timer. On the bus of a session, the caller of a message that comes from another program is that program, under the user of the session, which the system gave when the link to it was made (16.2, r. 7, 8): at this tier nothing more of it is proven, and its package, its node and its actor are empty.",
+    "url": "BusActor/caller.html"
+  },
+  {
+    "id": "BusActor::message_id",
+    "name": "message_id",
+    "kind": "method",
+    "summary": "The call identifier of the message being handled: 32 lowercase hexadecimal digits, never empty, the same for the whole handling and other for every message. It is the idempotency key of a handling that makes an outside effect; a handling that serves several callers forms its keys of the caller and of it, never of it alone.",
+    "url": "BusActor/message_id.html"
+  },
+  {
+    "id": "BusActor::trace_id",
+    "name": "trace_id",
+    "kind": "method",
+    "summary": "The identifier of the trace the message being handled is part of.",
+    "url": "BusActor/trace_id.html"
+  },
+  {
+    "id": "BusActor::onBeforeMessage",
+    "name": "onBeforeMessage",
+    "kind": "method",
+    "summary": "Renews the call identifier for the message that begins, and starts measuring it (13.2, r. 4).",
+    "url": "BusActor/onBeforeMessage.html"
+  },
+  {
+    "id": "BusActor::onError",
+    "name": "onError",
+    "kind": "method",
+    "summary": "Notes what the message under way raised, for its outcome.",
+    "url": "BusActor/onError.html"
+  },
+  {
+    "id": "BusActor::onAfterMessage",
+    "name": "onAfterMessage",
+    "kind": "method",
+    "summary": "Counts the message that ends, under the actor's published name: its outcome and its duration (13.2, r. 31).",
+    "url": "BusActor/onAfterMessage.html"
+  },
+  {
+    "id": "BusActor::onRestart",
+    "name": "onRestart",
+    "kind": "method",
+    "summary": "Counts the restart of the actor, and writes it to the journal (13.1, r. 5).",
+    "url": "BusActor/onRestart.html"
+  },
+  {
+    "id": "Nomad",
+    "name": "Nomad",
+    "kind": "actor",
+    "summary": "A nomad: an actor the mesh may put to sleep, move and bring back, which therefore knows its identity by itself. A nomad lives in a cluster with a storage; on the bus of a process a class that extends `Nomad` is connected as any `BusActor`, and reads its key.",
+    "url": "Nomad/index.html"
+  },
+  {
+    "id": "Nomad::key",
+    "name": "key",
+    "kind": "method",
+    "summary": "The instance key of this actor: the one its URL writes, decoded and in the form NFC. A single actor has the empty key.",
+    "url": "Nomad/key.html"
+  },
+  {
+    "id": "Nomad::url",
+    "name": "url",
+    "kind": "method",
+    "summary": "The absolute URL of this actor: the form to keep or to hand over.",
+    "url": "Nomad/url.html"
+  },
+  {
+    "id": "run_agent",
+    "name": "run_agent",
+    "kind": "fn",
+    "summary": "The program `kamagent`: the agent of the Koloq Actor Mesh. This version has its mode \"session\" (4.3, r. 6): started by the first program that opens the bus of the session, as the node `kamagent`, it serves the directory of the bus `local` on a local socket of the directory of the session, and stops when no program has used it for its delay.",
+    "url": "run_agent.html"
+  },
+  {
+    "id": "Bus",
+    "name": "Bus",
+    "kind": "class",
+    "summary": "A bus: what a program reaches the published actors through. It is obtained from `kam.open`, or from `self.bus()` in a `BusActor`, never built; it is not portable: it does not go in a message, and is not kept in a field of a nomad.",
+    "url": "Bus/index.html"
+  },
+  {
+    "id": "Bus::name",
+    "name": "name",
+    "kind": "method",
+    "summary": "The name of the bus.",
+    "url": "Bus/name.html"
+  },
+  {
+    "id": "Bus::scope",
+    "name": "scope",
+    "kind": "method",
+    "summary": "The scope of the bus.",
+    "url": "Bus/scope.html"
+  },
+  {
+    "id": "Bus::caller",
+    "name": "caller",
+    "kind": "method",
+    "summary": "The caller this bus acts as: what those it calls will see.",
+    "url": "Bus/caller.html"
+  },
+  {
+    "id": "Bus::connect",
+    "name": "connect",
+    "kind": "method",
+    "summary": "Gives the identity `url` to an actor the program created: the ordinary way to put an actor on the bus. From then on it is reachable by the bus.",
+    "url": "Bus/connect.html"
+  },
+  {
+    "id": "Bus::disconnect",
+    "name": "disconnect",
+    "kind": "method",
+    "summary": "Withdraws the identity of an actor connected by `connect`: those who call it then receive that it is gone. A nomad is not disconnected: it ends by `self.stop()`.",
+    "url": "Bus/disconnect.html"
+  },
+  {
+    "id": "Bus::get",
+    "name": "get",
+    "kind": "method",
+    "summary": "Makes a reference from an identity. It judges the kind of the name from the manifests, and fails on the URL itself only; in this version (see the class) it also raises at once what the first call would.",
+    "url": "Bus/get.html"
+  },
+  {
+    "id": "Bus::lookup",
+    "name": "lookup",
+    "kind": "method",
+    "summary": "Asks the directory for a single actor, or for the instance of a group its key names.",
+    "url": "Bus/lookup.html"
+  },
+  {
+    "id": "Bus::resolve",
+    "name": "resolve",
+    "kind": "method",
+    "summary": "`get` for a name on demand or an actor pool, `lookup` for the others: for an URL whose kind the program does not know.",
+    "url": "Bus/resolve.html"
+  },
+  {
+    "id": "Bus::instances",
+    "name": "instances",
+    "kind": "method",
+    "summary": "The first page of the instances of a group, in the order of their keys.",
+    "url": "Bus/instances.html"
+  },
+  {
+    "id": "Bus::instances",
+    "name": "instances",
+    "kind": "method",
+    "summary": "The page of the instances of a group that follows `after`.",
+    "url": "Bus/instances.html"
+  },
+  {
+    "id": "Bus::instances",
+    "name": "instances",
+    "kind": "method",
+    "summary": "The page of the instances of a group that follows `after`, of `limit` instances at most.",
+    "url": "Bus/instances.html"
+  },
+  {
+    "id": "Bus::count",
+    "name": "count",
+    "kind": "method",
+    "summary": "The number of instances of a group, now: it may have changed when the caller reads it.",
+    "url": "Bus/count.html"
+  },
+  {
+    "id": "Bus::describe",
+    "name": "describe",
+    "kind": "method",
+    "summary": "What the directory says of a name: its kind, the package that declares it, whether its actors are nomads. On the bus of a session, a name is known once a program that joined the bus declares it. In this version `contracts` and `roles` are empty: the first are read from the metadata of the built package, the second from the policy of a cluster.",
+    "url": "Bus/describe.html"
+  },
+  {
+    "id": "Bus::__identity",
+    "name": "__identity",
+    "kind": "method",
+    "summary": "For the module. The identity `url` names on this bus, with what the manifests say of its name.",
+    "url": "Bus/__identity.html"
+  },
+  {
+    "id": "Bus::__known",
+    "name": "__known",
+    "kind": "method",
+    "summary": "For the module. As `__identity`, of a name the caller may see: declared, in its namespace.",
+    "url": "Bus/__known.html"
+  },
+  {
+    "id": "Bus::__wrong_kind",
+    "name": "__wrong_kind",
+    "kind": "method",
+    "summary": "For the module. Refuses the verb on the kind of the name; `instead` is the verb to use.",
+    "url": "Bus/__wrong_kind.html"
+  },
+  {
+    "id": "Bus::__one",
+    "name": "__one",
+    "kind": "method",
+    "summary": "For the module. The identity of one actor, for `get` and `lookup`: a single name, or a group with a key.",
+    "url": "Bus/__one.html"
+  },
+  {
+    "id": "Bus::__get",
+    "name": "__get",
+    "kind": "method",
+    "summary": "For the module. The actor `get` designates.",
+    "url": "Bus/__get.html"
+  },
+  {
+    "id": "Bus::__lookup",
+    "name": "__lookup",
+    "kind": "method",
+    "summary": "For the module. The actor `lookup` finds.",
+    "url": "Bus/__lookup.html"
+  },
+  {
+    "id": "Bus::__resolve",
+    "name": "__resolve",
+    "kind": "method",
+    "summary": "For the module. The actor `resolve` gives.",
+    "url": "Bus/__resolve.html"
+  },
+  {
+    "id": "Bus::__held",
+    "name": "__held",
+    "kind": "method",
+    "summary": "For the module. The actor that holds the identity; on the bus of a session, `nil` when no actor of this program holds it.",
+    "url": "Bus/__held.html"
+  },
+  {
+    "id": "Bus::__group",
+    "name": "__group",
+    "kind": "method",
+    "summary": "For the module. The identity of a group, for `instances` and `count`.",
+    "url": "Bus/__group.html"
+  },
+  {
+    "id": "Bus::__local",
+    "name": "__local",
+    "kind": "method",
+    "summary": "For the module. The actor of this program that holds the identity; `nil` when none does.",
+    "url": "Bus/__local.html"
+  },
+  {
+    "id": "Bus::__keys_under",
+    "name": "__keys_under",
+    "kind": "method",
+    "summary": "For the module. The keys held under the prefix of a group, as an URL writes them.",
+    "url": "Bus/__keys_under.html"
+  },
+  {
+    "id": "Bus::__instances",
+    "name": "__instances",
+    "kind": "method",
+    "summary": "For the module. A page of the instances of a group, each by its absolute URL.",
+    "url": "Bus/__instances.html"
+  },
+  {
+    "id": "Bus::__reach",
+    "name": "__reach",
+    "kind": "method",
+    "summary": "For the module. The way to the actor of another program of the session that `url` names: its link, its epoch, and in `detail` its absolute URL.",
+    "url": "Bus/__reach.html"
+  },
+  {
+    "id": "Bus::__reach_listed",
+    "name": "__reach_listed",
+    "kind": "method",
+    "summary": "For the module. As `__reach`, of an identity a list gave: without a link when it is gone since.",
+    "url": "Bus/__reach_listed.html"
+  },
+  {
+    "id": "Bus::__connectable",
+    "name": "__connectable",
+    "kind": "method",
+    "summary": "For the module. Checks that `actor` may be connected under `url`; gives the identity.",
+    "url": "Bus/__connectable.html"
+  },
+  {
+    "id": "Bus::__bind",
+    "name": "__bind",
+    "kind": "method",
+    "summary": "For the module. Gives the identity to the actor.",
+    "url": "Bus/__bind.html"
+  },
+  {
+    "id": "Bus::__url_of",
+    "name": "__url_of",
+    "kind": "method",
+    "summary": "For the module. The identity of an actor of this bus; empty without one.",
+    "url": "Bus/__url_of.html"
+  },
+  {
+    "id": "Bus::__contract_fault",
+    "name": "__contract_fault",
+    "kind": "method",
+    "summary": "For the module. The refusal of a contract, from what the cast said.",
+    "url": "Bus/__contract_fault.html"
+  },
+  {
+    "id": "Scope",
+    "name": "Scope",
+    "kind": "enum",
+    "summary": "How far a bus reaches: the argument of `open(scope)` and the result of `Bus.scope()`.",
+    "url": "Scope/index.html"
+  },
+  {
+    "id": "Scope::CLUSTER",
+    "name": "CLUSTER",
+    "kind": "value",
+    "summary": "The bus of the cluster the machine is part of.",
+    "url": "Scope/CLUSTER.html"
+  },
+  {
+    "id": "Scope::SESSION",
+    "name": "SESSION",
+    "kind": "value",
+    "summary": "The bus of the user's session, held by the session's agent.",
+    "url": "Scope/SESSION.html"
+  },
+  {
+    "id": "Scope::PROCESS",
+    "name": "PROCESS",
+    "kind": "value",
+    "summary": "The bus of the program alone, without an agent.",
+    "url": "Scope/PROCESS.html"
+  },
+  {
+    "id": "Handled",
+    "name": "Handled",
+    "kind": "enum",
+    "summary": "Whether the handling of a call, or its effect, may have taken place.",
+    "url": "Handled/index.html"
+  },
+  {
+    "id": "Handled::NO",
+    "name": "NO",
+    "kind": "value",
+    "summary": "Nothing was handled.",
+    "url": "Handled/NO.html"
+  },
+  {
+    "id": "Handled::MAYBE",
+    "name": "MAYBE",
+    "kind": "value",
+    "summary": "It is not known.",
+    "url": "Handled/MAYBE.html"
+  },
+  {
+    "id": "Handled::YES",
+    "name": "YES",
+    "kind": "value",
+    "summary": "It was handled.",
+    "url": "Handled/YES.html"
+  },
+  {
+    "id": "DegradedReason",
+    "name": "DegradedReason",
+    "kind": "enum",
+    "summary": "Why the cluster does not serve a call (`ServiceDegradedException.reason`).",
+    "url": "DegradedReason/index.html"
+  },
+  {
+    "id": "DegradedReason::ACTIVATION_WAIT",
+    "name": "ACTIVATION_WAIT",
+    "kind": "value",
+    "summary": "Too many activations wait on the node.",
+    "url": "DegradedReason/ACTIVATION_WAIT.html"
+  },
+  {
+    "id": "DegradedReason::NODE_QUEUE_FULL",
+    "name": "NODE_QUEUE_FULL",
+    "kind": "value",
+    "summary": "The node's queue is full.",
+    "url": "DegradedReason/NODE_QUEUE_FULL.html"
+  },
+  {
+    "id": "DegradedReason::RECOVERY",
+    "name": "RECOVERY",
+    "kind": "value",
+    "summary": "A recovery is under way.",
+    "url": "DegradedReason/RECOVERY.html"
+  },
+  {
+    "id": "DegradedReason::SURVIVAL_MODE",
+    "name": "SURVIVAL_MODE",
+    "kind": "value",
+    "summary": "The cluster is in survival mode.",
+    "url": "DegradedReason/SURVIVAL_MODE.html"
+  },
+  {
+    "id": "DegradedReason::PANIC_MODE",
+    "name": "PANIC_MODE",
+    "kind": "value",
+    "summary": "The cluster is in panic mode.",
+    "url": "DegradedReason/PANIC_MODE.html"
+  },
+  {
+    "id": "DegradedReason::STORAGE_UNAVAILABLE",
+    "name": "STORAGE_UNAVAILABLE",
+    "kind": "value",
+    "summary": "The storage does not answer.",
+    "url": "DegradedReason/STORAGE_UNAVAILABLE.html"
+  },
+  {
+    "id": "DegradedReason::STOPPED_AFTER_FAILURES",
+    "name": "STOPPED_AFTER_FAILURES",
+    "kind": "value",
+    "summary": "The actor was stopped after repeated failures.",
+    "url": "DegradedReason/STOPPED_AFTER_FAILURES.html"
+  },
+  {
+    "id": "DegradedReason::METHOD_BREAKER",
+    "name": "METHOD_BREAKER",
+    "kind": "value",
+    "summary": "A breaker is open: the method's, or the caller's.",
+    "url": "DegradedReason/METHOD_BREAKER.html"
+  },
+  {
+    "id": "DegradedReason::PROVIDER_BREAKER",
+    "name": "PROVIDER_BREAKER",
+    "kind": "value",
+    "summary": "The breaker of a provider is open.",
+    "url": "DegradedReason/PROVIDER_BREAKER.html"
+  },
+  {
+    "id": "DegradedReason::UPGRADE_FAILED",
+    "name": "UPGRADE_FAILED",
+    "kind": "value",
+    "summary": "The actor's upgrade failed: it is set aside.",
+    "url": "DegradedReason/UPGRADE_FAILED.html"
+  },
+  {
+    "id": "DegradedReason::DATASET_WITHDRAWN",
+    "name": "DATASET_WITHDRAWN",
+    "kind": "value",
+    "summary": "The dataset was withdrawn.",
+    "url": "DegradedReason/DATASET_WITHDRAWN.html"
+  },
+  {
+    "id": "DegradedReason::PATH_WITHDRAWN",
+    "name": "PATH_WITHDRAWN",
+    "kind": "value",
+    "summary": "The path was withdrawn.",
+    "url": "DegradedReason/PATH_WITHDRAWN.html"
+  },
+  {
+    "id": "DegradedReason::CALLS_MEMORY_FULL",
+    "name": "CALLS_MEMORY_FULL",
+    "kind": "value",
+    "summary": "The memory of the calls the receiver handled is full.",
+    "url": "DegradedReason/CALLS_MEMORY_FULL.html"
+  },
+  {
+    "id": "DegradedReason::DRAINING",
+    "name": "DRAINING",
+    "kind": "value",
+    "summary": "The node of the target drains and takes no new call.",
+    "url": "DegradedReason/DRAINING.html"
+  },
+  {
+    "id": "DegradedReason::OVERLOADED",
+    "name": "OVERLOADED",
+    "kind": "value",
+    "summary": "The name or the actor refuses for overload, before any effect.",
+    "url": "DegradedReason/OVERLOADED.html"
+  },
+  {
+    "id": "DegradedReason::UNPREPARED",
+    "name": "UNPREPARED",
+    "kind": "value",
+    "summary": "The instance key was not prepared, and its preparation refuses.",
+    "url": "DegradedReason/UNPREPARED.html"
+  },
+  {
+    "id": "RefusalReason",
+    "name": "RefusalReason",
+    "kind": "enum",
+    "summary": "Why an access is refused (`RefusedException.reason`).",
+    "url": "RefusalReason/index.html"
+  },
+  {
+    "id": "RefusalReason::ROLE",
+    "name": "ROLE",
+    "kind": "value",
+    "summary": "A role is missing.",
+    "url": "RefusalReason/ROLE.html"
+  },
+  {
+    "id": "RefusalReason::CAPABILITY",
+    "name": "CAPABILITY",
+    "kind": "value",
+    "summary": "A capability is missing.",
+    "url": "RefusalReason/CAPABILITY.html"
+  },
+  {
+    "id": "RefusalReason::SET_ASIDE",
+    "name": "SET_ASIDE",
+    "kind": "value",
+    "summary": "The caller is set aside.",
+    "url": "RefusalReason/SET_ASIDE.html"
+  },
+  {
+    "id": "RefusalReason::NAMESPACE",
+    "name": "NAMESPACE",
+    "kind": "value",
+    "summary": "The namespace is not the caller's.",
+    "url": "RefusalReason/NAMESPACE.html"
+  },
+  {
+    "id": "RefusalReason::NOT_PERMITTED",
+    "name": "NOT_PERMITTED",
+    "kind": "value",
+    "summary": "The bus, or a policy, does not permit it.",
+    "url": "RefusalReason/NOT_PERMITTED.html"
+  },
+  {
+    "id": "QuotaScope",
+    "name": "QuotaScope",
+    "kind": "enum",
+    "summary": "Whose quota was reached (`QuotaExceededException.scope`).",
+    "url": "QuotaScope/index.html"
+  },
+  {
+    "id": "QuotaScope::ACTOR",
+    "name": "ACTOR",
+    "kind": "value",
+    "summary": "The actor's.",
+    "url": "QuotaScope/ACTOR.html"
+  },
+  {
+    "id": "QuotaScope::PACKAGE",
+    "name": "PACKAGE",
+    "kind": "value",
+    "summary": "The package's.",
+    "url": "QuotaScope/PACKAGE.html"
+  },
+  {
+    "id": "QuotaScope::NAMESPACE",
+    "name": "NAMESPACE",
+    "kind": "value",
+    "summary": "The namespace's.",
+    "url": "QuotaScope/NAMESPACE.html"
+  },
+  {
+    "id": "StartStage",
+    "name": "StartStage",
+    "kind": "enum",
+    "summary": "The stage at which the start of a target failed (`StartFailedException.stage`).",
+    "url": "StartStage/index.html"
+  },
+  {
+    "id": "StartStage::NODE",
+    "name": "NODE",
+    "kind": "value",
+    "summary": "The node.",
+    "url": "StartStage/NODE.html"
+  },
+  {
+    "id": "StartStage::PACKAGE",
+    "name": "PACKAGE",
+    "kind": "value",
+    "summary": "The package.",
+    "url": "StartStage/PACKAGE.html"
+  },
+  {
+    "id": "StartStage::ACTIVATION",
+    "name": "ACTIVATION",
+    "kind": "value",
+    "summary": "The activation of the actor.",
+    "url": "StartStage/ACTIVATION.html"
+  },
+  {
+    "id": "IdempotencyConflictReason",
+    "name": "IdempotencyConflictReason",
+    "kind": "enum",
+    "summary": "Why a call under an idempotency key is a conflict.",
+    "url": "IdempotencyConflictReason/index.html"
+  },
+  {
+    "id": "IdempotencyConflictReason::OTHER_REQUEST",
+    "name": "OTHER_REQUEST",
+    "kind": "value",
+    "summary": "The same key came with another request.",
+    "url": "IdempotencyConflictReason/OTHER_REQUEST.html"
+  },
+  {
+    "id": "IdempotencyConflictReason::IN_PROGRESS",
+    "name": "IN_PROGRESS",
+    "kind": "value",
+    "summary": "The call of this key is still in progress.",
+    "url": "IdempotencyConflictReason/IN_PROGRESS.html"
+  },
+  {
+    "id": "UnreachableException",
+    "name": "UnreachableException",
+    "kind": "class",
+    "summary": "The node does not answer, or the link fell. `handled` says whether the message may have left.",
+    "url": "UnreachableException/index.html"
+  },
+  {
+    "id": "UnreachableException::handled",
+    "name": "handled",
+    "kind": "field",
+    "summary": "Whether the call may have been handled.",
+    "url": "UnreachableException/handled.html"
+  },
+  {
+    "id": "UnreadableValueException",
+    "name": "UnreadableValueException",
+    "kind": "class",
+    "summary": "An argument or a reply could not be read. `handled` says whether the call was handled.",
+    "url": "UnreadableValueException/index.html"
+  },
+  {
+    "id": "UnreadableValueException::type_name",
+    "name": "type_name",
+    "kind": "field",
+    "summary": "The type in which reading stopped.",
+    "url": "UnreadableValueException/type_name.html"
+  },
+  {
+    "id": "UnreadableValueException::field",
+    "name": "field",
+    "kind": "field",
+    "summary": "Its field; empty for the value itself.",
+    "url": "UnreadableValueException/field.html"
+  },
+  {
+    "id": "UnreadableValueException::reason",
+    "name": "reason",
+    "kind": "field",
+    "summary": "Why the value could not be read.",
+    "url": "UnreadableValueException/reason.html"
+  },
+  {
+    "id": "UnreadableValueException::handled",
+    "name": "handled",
+    "kind": "field",
+    "summary": "Whether the call may have been handled.",
+    "url": "UnreadableValueException/handled.html"
+  },
+  {
+    "id": "ReplyTooLargeException",
+    "name": "ReplyTooLargeException",
+    "kind": "class",
+    "summary": "The reply is over the bound of a message: the call was handled. Declared `required`: the virtual machine raises it by its name.",
+    "url": "ReplyTooLargeException/index.html"
+  },
+  {
+    "id": "CallExpiredException",
+    "name": "CallExpiredException",
+    "kind": "class",
+    "summary": "The age of the call is past the receiver's window, which does not recognize it.",
+    "url": "CallExpiredException/index.html"
+  },
+  {
+    "id": "ServiceDegradedException",
+    "name": "ServiceDegradedException",
+    "kind": "class",
+    "summary": "The call is not served, and was not handled: load shedding, a mode of the cluster, a breaker, a node that drains, a refusal for overload (`overloaded`). `retry_after_ms` is the advised delay before another try, a duration.",
+    "url": "ServiceDegradedException/index.html"
+  },
+  {
+    "id": "ServiceDegradedException::reason",
+    "name": "reason",
+    "kind": "field",
+    "summary": "Why the call is not served.",
+    "url": "ServiceDegradedException/reason.html"
+  },
+  {
+    "id": "ServiceDegradedException::retry_after_ms",
+    "name": "retry_after_ms",
+    "kind": "field",
+    "summary": "The advised delay before another try, in milliseconds.",
+    "url": "ServiceDegradedException/retry_after_ms.html"
+  },
+  {
+    "id": "NoNodeException",
+    "name": "NoNodeException",
+    "kind": "class",
+    "summary": "No node can carry the target. `constraint` names what none satisfies.",
+    "url": "NoNodeException/index.html"
+  },
+  {
+    "id": "NoNodeException::constraint",
+    "name": "constraint",
+    "kind": "field",
+    "summary": "The constraint no node satisfies.",
+    "url": "NoNodeException/constraint.html"
+  },
+  {
+    "id": "StartFailedException",
+    "name": "StartFailedException",
+    "kind": "class",
+    "summary": "The start of the target failed, at `stage`.",
+    "url": "StartFailedException/index.html"
+  },
+  {
+    "id": "StartFailedException::stage",
+    "name": "stage",
+    "kind": "field",
+    "summary": "The stage at which the start failed.",
+    "url": "StartFailedException/stage.html"
+  },
+  {
+    "id": "OutboxFullException",
+    "name": "OutboxFullException",
+    "kind": "class",
+    "summary": "The outbox of a durable actor is full: the call without a reply was not taken.",
+    "url": "OutboxFullException/index.html"
+  },
+  {
+    "id": "CheckpointFailedException",
+    "name": "CheckpointFailedException",
+    "kind": "class",
+    "summary": "The checkpoint of the target failed on a value its capture refuses: the call may have been handled.",
+    "url": "CheckpointFailedException/index.html"
+  },
+  {
+    "id": "CheckpointFailedException::code",
+    "name": "code",
+    "kind": "field",
+    "summary": "The code of the refusal (`KAM-E502`).",
+    "url": "CheckpointFailedException/code.html"
+  },
+  {
+    "id": "CheckpointFailedException::type_name",
+    "name": "type_name",
+    "kind": "field",
+    "summary": "The type refused.",
+    "url": "CheckpointFailedException/type_name.html"
+  },
+  {
+    "id": "CheckpointFailedException::field",
+    "name": "field",
+    "kind": "field",
+    "summary": "The field refused.",
+    "url": "CheckpointFailedException/field.html"
+  },
+  {
+    "id": "RefusedException",
+    "name": "RefusedException",
+    "kind": "class",
+    "summary": "The access is refused: a role or a capability is missing, the caller is set aside, the bus or a policy does not permit it. `missing` names the role or the capability.",
+    "url": "RefusedException/index.html"
+  },
+  {
+    "id": "RefusedException::reason",
+    "name": "reason",
+    "kind": "field",
+    "summary": "Why the access is refused.",
+    "url": "RefusedException/reason.html"
+  },
+  {
+    "id": "RefusedException::missing",
+    "name": "missing",
+    "kind": "field",
+    "summary": "The role or the capability that is missing; empty for another reason.",
+    "url": "RefusedException/missing.html"
+  },
+  {
+    "id": "QuotaExceededException",
+    "name": "QuotaExceededException",
+    "kind": "class",
+    "summary": "A quota or a rate of the actor, of the package or of the namespace is reached.",
+    "url": "QuotaExceededException/index.html"
+  },
+  {
+    "id": "QuotaExceededException::quota",
+    "name": "quota",
+    "kind": "field",
+    "summary": "The quota reached.",
+    "url": "QuotaExceededException/quota.html"
+  },
+  {
+    "id": "QuotaExceededException::scope",
+    "name": "scope",
+    "kind": "field",
+    "summary": "Whose quota it is.",
+    "url": "QuotaExceededException/scope.html"
+  },
+  {
+    "id": "QuotaExceededException::owner",
+    "name": "owner",
+    "kind": "field",
+    "summary": "Its owner: the actor, the package or the namespace.",
+    "url": "QuotaExceededException/owner.html"
+  },
+  {
+    "id": "QuotaExceededException::retry_after_ms",
+    "name": "retry_after_ms",
+    "kind": "field",
+    "summary": "The advised delay before another try, in milliseconds; 0 when waiting does not help.",
+    "url": "QuotaExceededException/retry_after_ms.html"
+  },
+  {
+    "id": "IdentityTakenException",
+    "name": "IdentityTakenException",
+    "kind": "class",
+    "summary": "The identity is already taken.",
+    "url": "IdentityTakenException/index.html"
+  },
+  {
+    "id": "AlreadyConnectedException",
+    "name": "AlreadyConnectedException",
+    "kind": "class",
+    "summary": "The actor is already connected to this bus.",
+    "url": "AlreadyConnectedException/index.html"
+  },
+  {
+    "id": "NameMismatchException",
+    "name": "NameMismatchException",
+    "kind": "class",
+    "summary": "The name of the URL is not the one the manifest declares for the actor's class.",
+    "url": "NameMismatchException/index.html"
+  },
+  {
+    "id": "NameMismatchException::declared",
+    "name": "declared",
+    "kind": "field",
+    "summary": "The name the manifest declares for the class; empty when it declares none.",
+    "url": "NameMismatchException/declared.html"
+  },
+  {
+    "id": "ContractNotImplementedException",
+    "name": "ContractNotImplementedException",
+    "kind": "class",
+    "summary": "The actor or the class does not implement the contract asked for.",
+    "url": "ContractNotImplementedException/index.html"
+  },
+  {
+    "id": "ContractNotImplementedException::contract",
+    "name": "contract",
+    "kind": "field",
+    "summary": "The contract asked for.",
+    "url": "ContractNotImplementedException/contract.html"
+  },
+  {
+    "id": "NotMobileException",
+    "name": "NotMobileException",
+    "kind": "class",
+    "summary": "The name is that of an anchored actor: the bus creates nomads only.",
+    "url": "NotMobileException/index.html"
+  },
+  {
+    "id": "UnknownNameException",
+    "name": "UnknownNameException",
+    "kind": "class",
+    "summary": "No package the bus knows declares this name, or it is not exported to the caller.",
+    "url": "UnknownNameException/index.html"
+  },
+  {
+    "id": "UnknownIdentityException",
+    "name": "UnknownIdentityException",
+    "kind": "class",
+    "summary": "The name is known, not this key; or nobody holds this single name.",
+    "url": "UnknownIdentityException/index.html"
+  },
+  {
+    "id": "WrongKindException",
+    "name": "WrongKindException",
+    "kind": "class",
+    "summary": "The verb does not apply to the kind of this name. `kind` is the kind (`\"single\"`, `\"group\"`, `\"on-demand\"`, `\"private\"`, `\"actor-pool\"`), `verb` the verb to use instead, empty when none gives what was asked.",
+    "url": "WrongKindException/index.html"
+  },
+  {
+    "id": "WrongKindException::kind",
+    "name": "kind",
+    "kind": "field",
+    "summary": "The kind of the name.",
+    "url": "WrongKindException/kind.html"
+  },
+  {
+    "id": "WrongKindException::verb",
+    "name": "verb",
+    "kind": "field",
+    "summary": "The verb to use instead; empty when none applies.",
+    "url": "WrongKindException/verb.html"
+  },
+  {
+    "id": "OtherBusException",
+    "name": "OtherBusException",
+    "kind": "class",
+    "summary": "The absolute URL or the reference is of another bus: it names both.",
+    "url": "OtherBusException/index.html"
+  },
+  {
+    "id": "OtherBusException::bus",
+    "name": "bus",
+    "kind": "field",
+    "summary": "The bus that was given the URL or the reference.",
+    "url": "OtherBusException/bus.html"
+  },
+  {
+    "id": "OtherBusException::other_bus",
+    "name": "other_bus",
+    "kind": "field",
+    "summary": "The bus the URL or the reference names.",
+    "url": "OtherBusException/other_bus.html"
+  },
+  {
+    "id": "PrivateIdentityException",
+    "name": "PrivateIdentityException",
+    "kind": "class",
+    "summary": "The reference is that of a private actor: it never becomes a string.",
+    "url": "PrivateIdentityException/index.html"
+  },
+  {
+    "id": "InvalidUrlException",
+    "name": "InvalidUrlException",
+    "kind": "class",
+    "summary": "The URL is ill-formed. `reason` says which rule of the grammar it breaks.",
+    "url": "InvalidUrlException/index.html"
+  },
+  {
+    "id": "InvalidUrlException::reason",
+    "name": "reason",
+    "kind": "field",
+    "summary": "The rule of the grammar the URL breaks.",
+    "url": "InvalidUrlException/reason.html"
+  },
+  {
+    "id": "InvalidCursorException",
+    "name": "InvalidCursorException",
+    "kind": "class",
+    "summary": "The value given for the next page is not one a page gave.",
+    "url": "InvalidCursorException/index.html"
+  },
+  {
+    "id": "BusUnavailableException",
+    "name": "BusUnavailableException",
+    "kind": "class",
+    "summary": "No bus can be joined: no agent is reachable nor can be started, or the machine is of several clusters, which `clusters` then names. There is never a silent fallback to another bus.",
+    "url": "BusUnavailableException/index.html"
+  },
+  {
+    "id": "BusUnavailableException::clusters",
+    "name": "clusters",
+    "kind": "field",
+    "summary": "The clusters the machine is part of, when it is of several; empty otherwise.",
+    "url": "BusUnavailableException/clusters.html"
+  },
+  {
+    "id": "UnknownContextException",
+    "name": "UnknownContextException",
+    "kind": "class",
+    "summary": "The machine knows no context of this name.",
+    "url": "UnknownContextException/index.html"
+  },
+  {
+    "id": "UnknownContextException::context",
+    "name": "context",
+    "kind": "field",
+    "summary": "The context asked for.",
+    "url": "UnknownContextException/context.html"
+  },
+  {
+    "id": "IdempotencyConflictException",
+    "name": "IdempotencyConflictException",
+    "kind": "class",
+    "summary": "A copy of a call that came through an entry under an idempotency key: nothing is handled.",
+    "url": "IdempotencyConflictException/index.html"
+  },
+  {
+    "id": "IdempotencyConflictException::reason",
+    "name": "reason",
+    "kind": "field",
+    "summary": "Why the call is a conflict.",
+    "url": "IdempotencyConflictException/reason.html"
+  },
+  {
+    "id": "GuaranteeUnavailableException",
+    "name": "GuaranteeUnavailableException",
+    "kind": "class",
+    "summary": "The subscriber requires `at-least-once` of a signal whose emitter is not durable.",
+    "url": "GuaranteeUnavailableException/index.html"
+  },
+  {
+    "id": "GuaranteeUnavailableException::signal_name",
+    "name": "signal_name",
+    "kind": "field",
+    "summary": "The signal.",
+    "url": "GuaranteeUnavailableException/signal_name.html"
+  },
+  {
+    "id": "kam",
+    "name": "kam",
+    "kind": "module",
+    "summary": "The Koloq Actor Mesh: actors of several processes and machines that find, call and supervise one another as the actors of one program do.",
+    "url": "kam.html"
+  },
+  {
+    "id": "version",
+    "name": "version",
+    "kind": "fn",
+    "summary": "The version of the kam library.",
+    "url": "version.html"
+  },
+  {
+    "id": "open",
+    "name": "open",
+    "kind": "fn",
+    "summary": "The bus of the place the program runs in: that of the cluster the machine is part of, else that of the user's session, whose agent is started when none runs. There is never a silent fallback: the bus of the process is given only when asked for, `open(Scope.PROCESS)`.",
+    "url": "open.html"
+  },
+  {
+    "id": "open",
+    "name": "open",
+    "kind": "fn",
+    "summary": "The bus of a scope.",
+    "url": "open.html"
+  },
+  {
+    "id": "open",
+    "name": "open",
+    "kind": "fn",
+    "summary": "The bus of a cluster, by a named context of the machine, under the identity the context carries. This version knows no context.",
+    "url": "open.html"
+  },
+  {
+    "id": "overloaded",
+    "name": "overloaded",
+    "kind": "fn",
+    "summary": "Refuses the message being handled for overload, before any effect: raises `ServiceDegradedException`, reason `OVERLOADED`, with the advised delay. Called from the handling of a `BusActor`, or from its `onBeforeMessage`, it promises that nothing was done: the caller may send the call again after the delay.",
+    "url": "overloaded.html"
+  },
+  {
+    "id": "url_of",
+    "name": "url_of",
+    "kind": "fn",
+    "summary": "The absolute URL of a reference that has an identity (`kam://prod.acme.example/default/cart/ada`): the form to keep or to hand over, which reads the same wherever it is read. It takes a reference of any contract, and one of type `Actor`, such as the actor of a `lang.actor.Gone`.",
+    "url": "url_of.html"
+  },
+  {
+    "id": "telemetry_text",
+    "name": "telemetry_text",
+    "kind": "fn",
+    "summary": "The measures of this node in the text format of Prometheus 0.0.4 (13.2, r. 29): the series of the runtime (r. 31), those the program made with `metrics` (r. 33), and the `koloq_vm_*`. The collection point answers `/metrics` with it, as `metrics.CONTENT_TYPE`.",
+    "url": "telemetry_text.html"
+  },
+  {
+    "id": "mount_telemetry",
+    "name": "mount_telemetry",
+    "kind": "fn",
+    "summary": "Adds the routes of the collection point (13.2, r. 35) to `server`, before its `listen`: `GET /metrics` (`telemetry_text`), `GET /livez` (alive while nothing said `metrics.health.set_live(false)`), `GET /readyz` (ready when every component of `metrics.health` is, 13.2, r. 34). Each answer says `Cache-Control: no-store`. The agent of a session serves them on the local interface; a program alone may serve its own.",
+    "url": "mount_telemetry.html"
+  },
+  {
+    "id": "url",
+    "name": "url",
+    "kind": "fn",
+    "summary": "Builds the URL of an actor of the caller's namespace, from its published name and its key. The URL is relative (`kam:cart/ada%40acme.com`): it names an actor of the bus that reads it. The key is put in the form NFC, then escaped: an URL is never made by joining strings.",
+    "url": "url.html"
+  },
+  {
+    "id": "url",
+    "name": "url",
+    "kind": "fn",
+    "summary": "Builds the URL without a key of a name of the caller's namespace: a single actor, or the name itself (a group, for `instances` and `count`).",
+    "url": "url.html"
+  },
+  {
+    "id": "url_in",
+    "name": "url_in",
+    "kind": "fn",
+    "summary": "Builds the URL of an actor of another namespace of the bus (`kam:/shop2/cart/ada`).",
+    "url": "url_in.html"
+  },
+  {
+    "id": "url_in",
+    "name": "url_in",
+    "kind": "fn",
+    "summary": "Builds the URL without a key of a name of another namespace of the bus.",
+    "url": "url_in.html"
+  },
+  {
+    "id": "CallerKind",
+    "name": "CallerKind",
+    "kind": "enum",
+    "summary": "The sort of a caller (7.6, r. 13 bis).",
+    "url": "CallerKind/index.html"
+  },
+  {
+    "id": "CallerKind::ACTOR",
+    "name": "ACTOR",
+    "kind": "value",
+    "summary": "An actor.",
+    "url": "CallerKind/ACTOR.html"
+  },
+  {
+    "id": "CallerKind::PROGRAM",
+    "name": "PROGRAM",
+    "kind": "value",
+    "summary": "A program without a published actor: its main program, a tool, a test.",
+    "url": "CallerKind/PROGRAM.html"
+  },
+  {
+    "id": "CallerKind::CLIENT",
+    "name": "CLIENT",
+    "kind": "value",
+    "summary": "An external client, through a bridge or an entry.",
+    "url": "CallerKind/CLIENT.html"
+  },
+  {
+    "id": "CallerKind::OPERATOR",
+    "name": "OPERATOR",
+    "kind": "value",
+    "summary": "An operator.",
+    "url": "CallerKind/OPERATOR.html"
+  },
+  {
+    "id": "CallerKind::RUNTIME",
+    "name": "RUNTIME",
+    "kind": "value",
+    "summary": "The runtime itself: a timer, a watch's notice, a signal of the bus.",
+    "url": "CallerKind/RUNTIME.html"
+  },
+  {
+    "id": "Caller",
+    "name": "Caller",
+    "kind": "struct",
+    "summary": "The caller of a message: the code that sends it, the place it leaves from, and whom it acts for (7.6, r. 13, 14). The runtime establishes it; nobody makes one up nor changes it. The roles are not in it. A field that does not apply is empty.",
+    "url": "Caller/index.html"
+  },
+  {
+    "id": "Caller::kind",
+    "name": "kind",
+    "kind": "field",
+    "summary": "",
+    "url": "Caller/kind.html"
+  },
+  {
+    "id": "Caller::package",
+    "name": "package",
+    "kind": "field",
+    "summary": "",
+    "url": "Caller/package.html"
+  },
+  {
+    "id": "Caller::application",
+    "name": "application",
+    "kind": "field",
+    "summary": "",
+    "url": "Caller/application.html"
+  },
+  {
+    "id": "Caller::signer",
+    "name": "signer",
+    "kind": "field",
+    "summary": "",
+    "url": "Caller/signer.html"
+  },
+  {
+    "id": "Caller::level",
+    "name": "level",
+    "kind": "field",
+    "summary": "",
+    "url": "Caller/level.html"
+  },
+  {
+    "id": "Caller::namespace",
+    "name": "namespace",
+    "kind": "field",
+    "summary": "",
+    "url": "Caller/namespace.html"
+  },
+  {
+    "id": "Caller::node",
+    "name": "node",
+    "kind": "field",
+    "summary": "",
+    "url": "Caller/node.html"
+  },
+  {
+    "id": "Caller::actor",
+    "name": "actor",
+    "kind": "field",
+    "summary": "",
+    "url": "Caller/actor.html"
+  },
+  {
+    "id": "Caller::principal",
+    "name": "principal",
+    "kind": "field",
+    "summary": "",
+    "url": "Caller/principal.html"
+  },
+  {
+    "id": "Caller::user",
+    "name": "user",
+    "kind": "field",
+    "summary": "",
+    "url": "Caller/user.html"
+  },
+  {
+    "id": "Caller::user_namespace",
+    "name": "user_namespace",
+    "kind": "field",
+    "summary": "",
+    "url": "Caller/user_namespace.html"
+  },
+  {
+    "id": "NameInfo",
+    "name": "NameInfo",
+    "kind": "struct",
+    "summary": "What the directory says of a published name (2.3, r. 18 to 21).",
+    "url": "NameInfo/index.html"
+  },
+  {
+    "id": "NameInfo::name",
+    "name": "name",
+    "kind": "field",
+    "summary": "",
+    "url": "NameInfo/name.html"
+  },
+  {
+    "id": "NameInfo::kind",
+    "name": "kind",
+    "kind": "field",
+    "summary": "",
+    "url": "NameInfo/kind.html"
+  },
+  {
+    "id": "NameInfo::contracts",
+    "name": "contracts",
+    "kind": "field",
+    "summary": "",
+    "url": "NameInfo/contracts.html"
+  },
+  {
+    "id": "NameInfo::package",
+    "name": "package",
+    "kind": "field",
+    "summary": "",
+    "url": "NameInfo/package.html"
+  },
+  {
+    "id": "NameInfo::nomad",
+    "name": "nomad",
+    "kind": "field",
+    "summary": "",
+    "url": "NameInfo/nomad.html"
+  },
+  {
+    "id": "NameInfo::roles",
+    "name": "roles",
+    "kind": "field",
+    "summary": "",
+    "url": "NameInfo/roles.html"
+  },
+  {
+    "id": "Page",
+    "name": "Page",
+    "kind": "struct",
+    "summary": "A page of a list: its items, and `next`, the value to give as `after` for the page that follows -- empty at the last page.",
+    "url": "Page/index.html"
+  },
+  {
+    "id": "Page::items",
+    "name": "items",
+    "kind": "field",
+    "summary": "",
+    "url": "Page/items.html"
+  },
+  {
+    "id": "Page::next",
+    "name": "next",
+    "kind": "field",
+    "summary": "",
+    "url": "Page/next.html"
+  },
+  {
+    "id": "kam.testing",
+    "name": "kam.testing",
+    "kind": "module",
+    "summary": "The bench of the Koloq Actor Mesh (specification, 19.4; A.13 § 11), at tier 0: several programs of one user and the agent of their session, real processes on the machine of the test (the level N0 of the bench).",
+    "url": "testing/index.html"
+  }
+]

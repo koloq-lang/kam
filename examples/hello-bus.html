@@ -1,0 +1,190 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Koloq contributors
+     SPDX-License-Identifier: MIT OR Apache-2.0
+     The frame of every page of the site of KAM (that of koloq.org, src/layouts/Page.astro).
+     site/build_site.kq replaces each @@NAME@@; ../ is the way back to the root of the
+     site from the page ("", "../"), so that the site works under any address. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Example hello-bus — KAM</title>
+    <meta name="description" content="Two programs on the bus of the session: one publishes an actor, the other finds it and calls it" />
+    <link rel="canonical" href="https://koloq-lang.github.io/kam/examples/hello-bus.html" />
+    <link rel="icon" type="image/svg+xml" href="../assets/brand/koloq_mesh_favicon.svg" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <meta property="og:title" content="Example hello-bus — KAM" />
+    <meta property="og:description" content="Two programs on the bus of the session: one publishes an actor, the other finds it and calls it" />
+    <script>
+      try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="../index.html"><img src="../assets/brand/koloq_mesh_mark.svg" width="32" height="32" alt="" /><span class="word">koloq</span> <span class="kam">KAM</span></a>
+        <nav aria-label="Main">
+          <a href="../guide/index.html">Guide</a>
+          <a href="../examples/index.html" aria-current="page">Examples</a>
+          <a href="../api/kam/index.html">API</a>
+          <a href="../install.html">Install</a>
+          <a href="https://github.com/koloq-lang/kam">GitHub</a>
+          <a href="https://koloq.org/">Koloq</a>
+        </nav>
+        <button id="theme" type="button" aria-label="Switch between light and dark">◐</button>
+      </div>
+    </header>
+    <main id="content">
+<div class="wrap prose doc">
+<h1>hello-bus</h1>
+<p><strong>What it shows</strong>: two programs of one user on the bus of the session. One publishes an
+actor, a <code>kam.BusActor</code>, under a name its manifest declares; the other finds it by that name
+and calls it, as it would call an actor of its own.</p>
+<ul>
+<li><code>src/lib.kq</code>: the actor, <code>Echo</code>, and its contract, <code>EchoApi</code>.</li>
+<li><code>src/main.kq</code>: the program, in its two roles: <code>publish</code> (<code>kam.open()</code>, <code>spawn</code>,
+<code>bus.connect</code>) and <code>call</code> (<code>bus.lookup</code>, then <code>await</code>).</li>
+<li><code>koloq.toml</code>: the name <code>hello.echo</code>, a single, in <code>[[bus.actor]]</code>.</li>
+</ul>
+<h2 id="run-it">Run it</h2>
+<p>From the root of the repository, each program a node of its own:</p>
+<pre><code class="language-sh"><span class="nf">koloq</span> build
+<span class="nf">kqvm</span> <span class="nb">--host</span> <span class="nb">--node</span> echo   target/debug/hello_bus.kqx publish <span class="o">&amp;</span>    <span class="c1"># hello.echo is on the bus local</span>
+<span class="nf">kqvm</span> <span class="nb">--host</span> <span class="nb">--node</span> caller target/debug/hello_bus.kqx call hello   <span class="c1"># echo: hello</span>
+</code></pre>
+<ul>
+<li><code>publish</code> prints <code>hello.echo is on the bus local</code>, then serves until it is stopped
+(<code>kill %1</code>).</li>
+<li><code>call hello</code> prints <code>echo: hello</code> and ends with 0. With nobody publishing, it ends with 1
+and says on its error output that nobody serves <code>hello.echo</code> in this session.</li>
+<li>The first of the two to open the bus starts the agent of the session, <code>kamagent</code>, which
+stops by itself a while after both have ended.</li>
+</ul>
+<h2 id="its-tests">Its tests</h2>
+<pre><code class="language-sh"><span class="nf">koloq</span> test <span class="nb">-p</span> hello_bus
+</code></pre>
+<p>They run the two programs in a session of <code>kam.testing</code>, and the test joins the bus itself:
+the name is declared, nobody publishes it at first, one program publishes and the other calls,
+and the name goes away with the program that published it.</p>
+<h2 id="its-dependencies">Its dependencies</h2>
+<p>The dependencies as you write them in your package, <a href="../guide/02-first-actor.html#a-package-that-uses-kam">by git and tag</a>:</p>
+<pre><code class="language-toml"><span class="nc">[dependencies]</span>
+<span class="nf">kam</span> <span class="o">=</span> <span class="p">{</span> <span class="nf">git</span> <span class="o">=</span> <span class="s">&quot;https://github.com/koloq-lang/kam&quot;</span><span class="p">,</span> <span class="nf">tag</span> <span class="o">=</span> <span class="s">&quot;v0.1.0&quot;</span><span class="p">,</span> <span class="nf">subdir</span> <span class="o">=</span> <span class="s">&quot;kam&quot;</span> <span class="p">}</span>
+</code></pre>
+<h2 id="the-files">The files</h2>
+<p>As they are in <a href="https://github.com/koloq-lang/kam/tree/main/examples/hello-bus"><code>examples/hello-bus</code></a>. The manifest below shows the dependencies as you write them in your package, by git and tag (<a href="../guide/02-first-actor.html#a-package-that-uses-kam">why they differ from the repository</a>).</p>
+<h3><code>koloq.toml</code></h3>
+<pre><code class="language-toml"><span class="nc">[package]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;hello_bus&quot;</span>
+<span class="nf">version</span> <span class="o">=</span> <span class="s">&quot;0.1.0&quot;</span>
+<span class="nf">description</span> <span class="o">=</span> <span class="s">&quot;Two programs on the bus of the session: one publishes an actor, the other finds it and calls it&quot;</span>
+<span class="nf">license</span> <span class="o">=</span> <span class="s">&quot;MIT OR Apache-2.0&quot;</span>
+<span class="nf">authors</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;Koloq contributors&quot;</span><span class="p">]</span>
+<span class="nf">targets</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;kqs&quot;</span><span class="p">,</span> <span class="s">&quot;kqx&quot;</span><span class="p">]</span>
+
+<span class="nc">[dependencies]</span>
+<span class="nf">kam</span> <span class="o">=</span> <span class="p">{</span> <span class="nf">git</span> <span class="o">=</span> <span class="s">&quot;https://github.com/koloq-lang/kam&quot;</span><span class="p">,</span> <span class="nf">tag</span> <span class="o">=</span> <span class="s">&quot;v0.1.0&quot;</span><span class="p">,</span> <span class="nf">subdir</span> <span class="o">=</span> <span class="s">&quot;kam&quot;</span> <span class="p">}</span>
+
+<span class="nc">[resolution]</span>
+<span class="nf">allow_global_libs</span> <span class="o">=</span> <span class="kc">false</span>
+
+<span class="c1"># The package deploys its manifest: the bus reads the published names from it.</span>
+<span class="nc">[resources]</span>
+<span class="nf">dir</span> <span class="o">=</span> <span class="s">&quot;.&quot;</span>
+<span class="nf">include</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;/koloq.toml&quot;</span><span class="p">]</span>
+
+<span class="c1"># One echo for the whole session: a single, which the program `publish` connects.</span>
+<span class="nc">[[bus.actor]]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;hello.echo&quot;</span>
+<span class="nf">class</span> <span class="o">=</span> <span class="s">&quot;Echo&quot;</span>
+<span class="nf">kind</span> <span class="o">=</span> <span class="s">&quot;single&quot;</span>
+</code></pre>
+<h3><code>src/lib.kq</code></h3>
+<pre><code class="language-koloq"><span class="c1">// Copyright (c) 2026 Koloq contributors</span>
+<span class="c1">// SPDX-License-Identifier: MIT OR Apache-2.0</span>
+<span class="sd">/#
+The actor of the hello-bus example: an echo, which one program publishes on the bus of the
+session under the name `hello.echo`, and another program calls.
+#/</span>
+<span class="kn">module</span> <span class="n">hello_bus</span>
+
+<span class="kn">import</span> <span class="n">kam</span>
+
+<span class="k">export</span> <span class="kd">actor</span> <span class="kd">interface</span> <span class="n">EchoApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">echo</span><span class="p">(</span><span class="n">text</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">string</span>
+<span class="p">}</span>
+
+<span class="sd">/# The echo: a `BusActor`, so that a program can connect it to a bus. It says back what it is told. #/</span>
+<span class="k">export</span> <span class="kd">actor</span> <span class="kd">class</span> <span class="nc">Echo</span> <span class="k">extends</span> <span class="nc">kam</span><span class="p">.</span><span class="n">BusActor</span> <span class="kd">implements</span> <span class="n">EchoApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">echo</span><span class="p">(</span><span class="n">text</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">string</span> <span class="p">{</span>
+        <span class="k">return</span> <span class="s">&quot;echo: {text}&quot;</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+</code></pre>
+<h3><code>src/main.kq</code></h3>
+<pre><code class="language-koloq"><span class="c1">// Copyright (c) 2026 Koloq contributors</span>
+<span class="c1">// SPDX-License-Identifier: MIT OR Apache-2.0</span>
+<span class="sd">/#
+hello-bus: two programs on the bus of the session. One publishes an actor, the other finds it
+by its name and calls it.
+
+    kqvm --host --node echo    hello_bus.kqx publish      publishes `hello.echo`, and serves
+    kqvm --host --node caller  hello_bus.kqx call TEXT    &quot;echo: TEXT&quot;
+#/</span>
+<span class="kn">program</span> <span class="n">main</span>
+
+<span class="kn">import</span> <span class="n">io</span>
+<span class="kn">import</span> <span class="n">os</span>
+<span class="kn">import</span> <span class="n">kam</span>
+<span class="kn">import</span> <span class="n">hello_bus</span>
+
+<span class="kd">fn</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">int32</span> <span class="p">{</span>
+    <span class="kd">var</span> <span class="n">args</span> <span class="p">:</span> <span class="kt">array</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span> <span class="o">=</span> <span class="n">os</span><span class="p">.</span><span class="n">args</span><span class="p">(</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="p">(</span><span class="n">args</span><span class="p">.</span><span class="n">len</span><span class="p">(</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span> <span class="ow">and</span> <span class="n">args</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="s">&quot;publish&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">(</span><span class="n">args</span><span class="p">.</span><span class="n">len</span><span class="p">(</span><span class="p">)</span> <span class="o">==</span> <span class="mi">3</span> <span class="ow">and</span> <span class="n">args</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="s">&quot;call&quot;</span><span class="p">)</span><span class="p">)</span> <span class="p">{</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">eprintln</span><span class="p">(</span><span class="s">&quot;usage: hello-bus publish | hello-bus call TEXT (as a node: kqvm --host --node NODE hello_bus.kqx ...)&quot;</span><span class="p">)</span>
+        <span class="k">return</span> <span class="mi">2</span>
+    <span class="p">}</span>
+    <span class="k">try</span> <span class="p">{</span>
+        <span class="kd">val</span> <span class="n">bus</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">Bus</span> <span class="o">=</span> <span class="n">kam</span><span class="p">.</span><span class="n">open</span><span class="p">(</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">args</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="s">&quot;publish&quot;</span> <span class="p">{</span>
+            <span class="c1">// Publish: make the actor, and connect it under the name its manifest declares.</span>
+            <span class="kd">val</span> <span class="n">echo</span> <span class="p">:</span> <span class="n">hello_bus</span><span class="p">.</span><span class="n">Echo</span> <span class="o">=</span> <span class="k">spawn</span><span class="o">&lt;</span><span class="n">hello_bus</span><span class="p">.</span><span class="n">Echo</span><span class="o">&gt;</span><span class="p">(</span><span class="p">)</span>
+            <span class="n">_</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">connect</span><span class="o">&lt;</span><span class="n">hello_bus</span><span class="p">.</span><span class="n">EchoApi</span><span class="o">&gt;</span><span class="p">(</span><span class="n">echo</span><span class="p">,</span> <span class="s">&quot;kam:hello.echo&quot;</span><span class="p">)</span>
+            <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="s">&quot;hello.echo is on the bus {bus.name()}&quot;</span><span class="p">)</span>
+            <span class="c1">// The program has published a name: it serves until it is stopped.</span>
+            <span class="k">return</span> <span class="mi">0</span>
+        <span class="p">}</span>
+        <span class="c1">// Call: find the actor by its name, and call it as an actor of this program.</span>
+        <span class="kd">val</span> <span class="n">echo</span> <span class="p">:</span> <span class="n">hello_bus</span><span class="p">.</span><span class="n">EchoApi</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">lookup</span><span class="o">&lt;</span><span class="n">hello_bus</span><span class="p">.</span><span class="n">EchoApi</span><span class="o">&gt;</span><span class="p">(</span><span class="s">&quot;kam:hello.echo&quot;</span><span class="p">)</span>
+        <span class="kd">val</span> <span class="n">said</span> <span class="p">:</span> <span class="kt">string</span> <span class="o">=</span> await <span class="n">echo</span><span class="p">.</span><span class="n">echo</span><span class="p">(</span><span class="n">args</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="p">)</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="n">said</span><span class="p">)</span>
+    <span class="p">}</span> <span class="k">catch</span> <span class="p">(</span><span class="n">e</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">BusUnavailableException</span><span class="p">)</span> <span class="p">{</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">eprintln</span><span class="p">(</span><span class="s">&quot;hello-bus: {e.message}&quot;</span><span class="p">)</span>
+        <span class="k">return</span> <span class="mi">1</span>
+    <span class="p">}</span> <span class="k">catch</span> <span class="p">(</span><span class="n">e</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">UnknownIdentityException</span><span class="p">)</span> <span class="p">{</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">eprintln</span><span class="p">(</span><span class="s">&quot;hello-bus: nobody serves &#x27;hello.echo&#x27; in this session: start `hello-bus publish` first&quot;</span><span class="p">)</span>
+        <span class="k">return</span> <span class="mi">1</span>
+    <span class="p">}</span>
+    <span class="k">return</span> <span class="mi">0</span>
+<span class="p">}</span>
+</code></pre>
+<nav class="pager"><a class="prev" href="index.html">← Examples</a></nav>
+</div>
+
+    </main>
+    <footer>
+      <div class="wrap">
+        <p>Copyright © 2026 Koloq contributors. MIT OR Apache-2.0. KAM 0.1.0 · <a href="https://github.com/koloq-lang/kam">Source on GitHub</a> · <a href="https://koloq.org/">Koloq</a></p>
+      </div>
+    </footer>
+    <script>
+      document.getElementById('theme').addEventListener('click', () => {
+        const root = document.documentElement;
+        const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        root.dataset.theme = dark ? 'light' : 'dark';
+        try { localStorage.setItem('theme', root.dataset.theme); } catch {}
+      });
+    </script>
+  </body>
+</html>

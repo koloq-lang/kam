@@ -1,0 +1,81 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Koloq contributors
+     SPDX-License-Identifier: MIT OR Apache-2.0
+     The frame of every page of the site of KAM (that of koloq.org, src/layouts/Page.astro).
+     site/build_site.kq replaces each @@NAME@@; ../ is the way back to the root of the
+     site from the page ("", "../"), so that the site works under any address. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Examples — KAM</title>
+    <meta name="description" content="Programs that use the Koloq Actor Mesh (KAM), each with its sources." />
+    <link rel="canonical" href="https://koloq-lang.github.io/kam/examples/" />
+    <link rel="icon" type="image/svg+xml" href="../assets/brand/koloq_mesh_favicon.svg" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <meta property="og:title" content="Examples — KAM" />
+    <meta property="og:description" content="Programs that use the Koloq Actor Mesh (KAM), each with its sources." />
+    <script>
+      try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="../index.html"><img src="../assets/brand/koloq_mesh_mark.svg" width="32" height="32" alt="" /><span class="word">koloq</span> <span class="kam">KAM</span></a>
+        <nav aria-label="Main">
+          <a href="../guide/index.html">Guide</a>
+          <a href="../examples/index.html" aria-current="page">Examples</a>
+          <a href="../api/kam/index.html">API</a>
+          <a href="../install.html">Install</a>
+          <a href="https://github.com/koloq-lang/kam">GitHub</a>
+          <a href="https://koloq.org/">Koloq</a>
+        </nav>
+        <button id="theme" type="button" aria-label="Switch between light and dark">◐</button>
+      </div>
+    </header>
+    <main id="content">
+<div class="wrap prose doc">
+<h1>Examples</h1>
+<p>Programs that use KAM, each a package of the directory <code>examples</code> of the repository, built and run by its checks.</p>
+<div class="cards">
+<div class="card">
+<h4><a href="bakery.html">bakery</a></h4>
+<p>The bakery: an application of two packages and three actors, on the bus of the session</p>
+</div>
+<div class="card">
+<h4><a href="hello.html">hello</a></h4>
+<p>The smallest program that uses the kam library</p>
+</div>
+<div class="card">
+<h4><a href="hello-bus.html">hello-bus</a></h4>
+<p>Two programs on the bus of the session: one publishes an actor, the other finds it and calls it</p>
+</div>
+<div class="card">
+<h4><a href="kitchen.html">kitchen</a></h4>
+<p>The ovens and the bakers of the bakery example: the actors one package publishes</p>
+</div>
+<div class="card">
+<h4><a href="session.html">session</a></h4>
+<p>Two programs of one user on the bus of the session</p>
+</div>
+</div>
+</div>
+
+    </main>
+    <footer>
+      <div class="wrap">
+        <p>Copyright © 2026 Koloq contributors. MIT OR Apache-2.0. KAM 0.1.0 · <a href="https://github.com/koloq-lang/kam">Source on GitHub</a> · <a href="https://koloq.org/">Koloq</a></p>
+      </div>
+    </footer>
+    <script>
+      document.getElementById('theme').addEventListener('click', () => {
+        const root = document.documentElement;
+        const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        root.dataset.theme = dark ? 'light' : 'dark';
+        try { localStorage.setItem('theme', root.dataset.theme); } catch {}
+      });
+    </script>
+  </body>
+</html>

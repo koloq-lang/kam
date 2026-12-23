@@ -1,0 +1,220 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Koloq contributors
+     SPDX-License-Identifier: MIT OR Apache-2.0
+     The frame of every page of the site of KAM (that of koloq.org, src/layouts/Page.astro).
+     site/build_site.kq replaces each @@NAME@@; ../ is the way back to the root of the
+     site from the page ("", "../"), so that the site works under any address. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>5. The agent, kamagent — KAM</title>
+    <meta name="description" content="The bus of your session has one agent, the program kamagent in its mode session." />
+    <link rel="canonical" href="https://koloq-lang.github.io/kam/guide/05-kamagent.html" />
+    <link rel="icon" type="image/svg+xml" href="../assets/brand/koloq_mesh_favicon.svg" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <meta property="og:title" content="5. The agent, kamagent — KAM" />
+    <meta property="og:description" content="The bus of your session has one agent, the program kamagent in its mode session." />
+    <script>
+      try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="../index.html"><img src="../assets/brand/koloq_mesh_mark.svg" width="32" height="32" alt="" /><span class="word">koloq</span> <span class="kam">KAM</span></a>
+        <nav aria-label="Main">
+          <a href="../guide/index.html" aria-current="page">Guide</a>
+          <a href="../examples/index.html">Examples</a>
+          <a href="../api/kam/index.html">API</a>
+          <a href="../install.html">Install</a>
+          <a href="https://github.com/koloq-lang/kam">GitHub</a>
+          <a href="https://koloq.org/">Koloq</a>
+        </nav>
+        <button id="theme" type="button" aria-label="Switch between light and dark">◐</button>
+      </div>
+    </header>
+    <main id="content">
+<div class="wrap prose doc">
+<h1>5. The agent, <code>kamagent</code></h1>
+<p>The bus of your session has one agent, the program <code>kamagent</code> in its mode <strong>session</strong>. It
+holds the directory of the bus <code>local</code>, the names the programs of the session publish, and
+nothing else: no message between two programs passes through it, and it keeps nothing on
+the disk. You do not install it nor start it: the programs do.</p>
+<h2 id="its-life">Its life</h2>
+<ul>
+<li><strong>The first program that opens the bus starts it.</strong> <code>kam.open()</code> looks for the socket of
+the agent in the directory of the session; when there is none, it starts the agent,
+detached, under your account, and waits until it listens. Two programs that start
+together start one agent: the first takes a lock, the second waits for the socket.</li>
+<li><strong>It is a node too</strong>, the node <code>kamagent</code>: <code>kqvm --host --node kamagent kamagent.kqx --session</code>.</li>
+<li><strong>The program it starts</strong> is the one <code>KAM_AGENT</code> names, a <code>.kqx</code> (run as the node
+<code>kamagent</code>) or a command; else the <code>kamagent.kqx</code> beside the program; else the command
+<code>kamagent</code> on the <code>PATH</code>. The programs of the KAM workspace find it beside them in
+<code>target/debug</code>.</li>
+<li><strong>Each program makes itself known to it</strong>, then publishes its names through it, and
+looks up the names of the others through it. When a program ends, the agent sees its
+connection close and withdraws what it published.</li>
+<li><strong>It stops when no program has used it for its delay</strong>, 60 seconds unless its file or
+its option says otherwise: a series of short commands does not start it again each time.</li>
+<li><strong>A stopped agent does not stop the calls between programs.</strong> The programs go on talking
+through the references they hold; what goes through the agent stops: looking up,
+publishing. The next program that needs the agent starts it again, and every program of
+the session, seeing it back, makes itself known again and publishes its names again.</li>
+</ul>
+<p>What the agent does not do: it never starts a program because a name is called. A name
+nobody publishes is an unknown identity; starting a service when its name is called stays
+the work of the supervisor of your system (systemd, launchd).</p>
+<h2 id="the-directory-of-the-session">The directory of the session</h2>
+<p>The sockets and the locks of the session live in one directory:</p>
+<ol>
+<li><code>KAM_SESSION_DIR</code>, when it is set;</li>
+<li>else <code>$XDG_RUNTIME_DIR/koloq</code>, the runtime directory the system gives your session;</li>
+<li>else <code>run</code> under your Koloq directory, <code>$KOLOQ_HOME</code> (by default <code>~/.koloq</code>).</li>
+</ol>
+<p>It is <strong>yours alone</strong> (<code>0700</code>): it is made so when missing, and the agent and the programs
+refuse one open to other accounts. A peer that connects to a socket of the session is named
+by the system (<code>SO_PEERCRED</code> on Linux, <code>getpeereid</code> on macOS), and refused when it is
+another user.</p>
+<p>What you find in it while the session runs:</p>
+<table>
+<thead>
+<tr>
+<th>file</th>
+<th>what it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kam-agent.sock</code></td>
+<td>the socket of the agent</td>
+</tr>
+<tr>
+<td><code>kam-agent.pid</code></td>
+<td>the process number of the agent, then its incarnation, one a line</td>
+</tr>
+<tr>
+<td><code>kam-agent.run</code>, <code>kam-agent.start</code>, <code>kam-agent.sock.lock</code></td>
+<td>the locks: the running agent's, the one of who starts it, the socket's</td>
+</tr>
+<tr>
+<td><code>kam-&lt;number&gt;.sock</code></td>
+<td>the socket of a program of the session, on which the others call its actors</td>
+</tr>
+</tbody>
+</table>
+<p>Two sessions apart, on one account, are two directories: this is how the tests of
+<code>kam.testing</code> run a session of their own (chapter 6).</p>
+<h2 id="its-file">Its file</h2>
+<p>The agent reads a file of its own: <code>KAM_AGENT_FILE</code>, else <code>kam/agent.toml</code> under your Koloq
+directory (<code>~/.koloq/kam/agent.toml</code>), or the file <code>--file</code> names. Without a file it takes
+its defaults. This version reads:</p>
+<pre><code class="language-toml"><span class="nc">[agent]</span>
+<span class="nf">mode</span> <span class="o">=</span> <span class="s">&quot;session&quot;</span>     <span class="c1"># the only mode of tier 0; &quot;machine&quot; and &quot;pod&quot; come with the cluster</span>
+
+<span class="nc">[session]</span>
+<span class="nf">idle</span> <span class="o">=</span> <span class="s">&quot;5min&quot;</span>        <span class="c1"># the delay after which an agent nobody uses stops; 60s by default</span>
+</code></pre>
+<p>The file is read <strong>strictly</strong>. A table, a key or a value the agent does not know is
+refused, with its line, and the agent does not start; the keys planned for later versions
+-- <code>roles</code>, <code>socket</code>, <code>max_passes</code>, <code>expose</code> of <code>[session]</code>, the modes <code>machine</code> and <code>pod</code>
+-- are refused by their name, never ignored. Had the file above <code>idel</code> for <code>idle</code>:</p>
+<pre><code class="language-text">kamagent: the file '/home/ada/.koloq/kam/agent.toml' is refused: line 5: [session] has no key 'idel'
+</code></pre>
+<h2 id="its-command">Its command</h2>
+<p>You start the agent yourself only to watch it: started by a program, its output is
+discarded.</p>
+<pre><code class="language-sh"><span class="nf">kqvm</span> <span class="nb">--host</span> <span class="nb">--node</span> kamagent target/debug/kamagent.kqx <span class="nb">--session</span>                 <span class="c1"># the session of your account</span>
+<span class="nf">kqvm</span> <span class="nb">--host</span> <span class="nb">--node</span> kamagent target/debug/kamagent.kqx <span class="nb">--session</span> <span class="nb">--idle</span> 10s      <span class="c1"># stops 10 s after its last program</span>
+<span class="nf">kqvm</span> <span class="nb">--host</span> <span class="nb">--node</span> kamagent target/debug/kamagent.kqx <span class="nb">--session</span> <span class="nb">--dir</span> /tmp/s1   <span class="c1"># a session of its own directory</span>
+<span class="nf">kqvm</span> target/debug/kamagent.kqx <span class="nb">--version</span>                                        <span class="c1"># kamagent 0.1.0</span>
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>option</th>
+<th>what it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--session</code></td>
+<td>the mode session; required in this version</td>
+</tr>
+<tr>
+<td><code>--dir DIR</code></td>
+<td>the directory of the session, instead of <code>KAM_SESSION_DIR</code> and the defaults</td>
+</tr>
+<tr>
+<td><code>--file FILE</code></td>
+<td>its file, instead of <code>KAM_AGENT_FILE</code> and the default; it must exist</td>
+</tr>
+<tr>
+<td><code>--idle DELAY</code></td>
+<td>the delay of its stop, a duration (<code>60s</code>, <code>5min</code>): it wins over the file</td>
+</tr>
+<tr>
+<td><code>--version</code></td>
+<td>prints its version</td>
+</tr>
+</tbody>
+</table>
+<p>It exits 0 when it stops, 0 too when an agent already serves the session (it leaves that one
+alone), 1 when its file is refused or the directory cannot be used, 2 for a wrong command.</p>
+<h2 id="the-environment">The environment</h2>
+<table>
+<thead>
+<tr>
+<th>variable</th>
+<th>read by</th>
+<th>what it says</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>KAM_SESSION_DIR</code></td>
+<td>the programs, the agent</td>
+<td>the directory of the session</td>
+</tr>
+<tr>
+<td><code>KAM_AGENT</code></td>
+<td>the programs</td>
+<td>the agent to start: a <code>.kqx</code> or a command</td>
+</tr>
+<tr>
+<td><code>KAM_AGENT_FILE</code></td>
+<td>the agent</td>
+<td>its file</td>
+</tr>
+<tr>
+<td><code>XDG_RUNTIME_DIR</code></td>
+<td>the programs, the agent</td>
+<td>the runtime directory of the session, when the system gives one</td>
+</tr>
+<tr>
+<td><code>KOLOQ_HOME</code></td>
+<td>the programs, the agent</td>
+<td>your Koloq directory, <code>~/.koloq</code> by default</td>
+</tr>
+</tbody>
+</table>
+<nav class="pager" aria-label="Chapters"><a class="prev" href="04-caller-and-failures.html">← 4. The caller and the failures</a><a class="next" href="06-testing.html">6. Testing →</a></nav>
+</div>
+
+    </main>
+    <footer>
+      <div class="wrap">
+        <p>Copyright © 2026 Koloq contributors. MIT OR Apache-2.0. KAM 0.1.0 · <a href="https://github.com/koloq-lang/kam">Source on GitHub</a> · <a href="https://koloq.org/">Koloq</a></p>
+      </div>
+    </footer>
+    <script>
+      document.getElementById('theme').addEventListener('click', () => {
+        const root = document.documentElement;
+        const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        root.dataset.theme = dark ? 'light' : 'dark';
+        try { localStorage.setItem('theme', root.dataset.theme); } catch {}
+      });
+    </script>
+  </body>
+</html>

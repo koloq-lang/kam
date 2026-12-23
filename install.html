@@ -1,0 +1,103 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Koloq contributors
+     SPDX-License-Identifier: MIT OR Apache-2.0
+     The frame of every page of the site of KAM (that of koloq.org, src/layouts/Page.astro).
+     site/build_site.kq replaces each @@NAME@@;  is the way back to the root of the
+     site from the page ("", "../"), so that the site works under any address. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Install KAM — KAM</title>
+    <meta name="description" content="Install the Koloq Actor Mesh (KAM): the Koloq toolchain it needs, the library kam as a dependency of your package, and the agent kamagent." />
+    <link rel="canonical" href="https://koloq-lang.github.io/kam/install.html" />
+    <link rel="icon" type="image/svg+xml" href="assets/brand/koloq_mesh_favicon.svg" />
+    <link rel="stylesheet" href="assets/site.css" />
+    <meta property="og:title" content="Install KAM — KAM" />
+    <meta property="og:description" content="Install the Koloq Actor Mesh (KAM): the Koloq toolchain it needs, the library kam as a dependency of your package, and the agent kamagent." />
+    <script>
+      try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="index.html"><img src="assets/brand/koloq_mesh_mark.svg" width="32" height="32" alt="" /><span class="word">koloq</span> <span class="kam">KAM</span></a>
+        <nav aria-label="Main">
+          <a href="guide/index.html">Guide</a>
+          <a href="examples/index.html">Examples</a>
+          <a href="api/kam/index.html">API</a>
+          <a href="install.html" aria-current="page">Install</a>
+          <a href="https://github.com/koloq-lang/kam">GitHub</a>
+          <a href="https://koloq.org/">Koloq</a>
+        </nav>
+        <button id="theme" type="button" aria-label="Switch between light and dark">◐</button>
+      </div>
+    </header>
+    <main id="content">
+<div class="wrap prose doc">
+<!-- description: Install the Koloq Actor Mesh (KAM): the Koloq toolchain it needs, the library kam as a dependency of your package, and the agent kamagent. -->
+<h1>Install KAM</h1>
+<p>KAM is a Koloq workspace: a library, <code>kam</code>, and its agent, <code>kamagent</code>. It needs nothing
+but Koloq: no service to install, no cluster.</p>
+<h2 id="1-koloq">1. Koloq</h2>
+<p>KAM 0.1.0 needs Koloq <code>1.0.0-rc.3</code>, not published yet. Until it is, build Koloq from
+the <code>main</code> branch of its repository,
+<a href="https://github.com/koloq-lang/koloq">koloq-lang/koloq</a>, as its
+<a href="https://github.com/koloq-lang/koloq/blob/main/doc/BUILDING.md"><code>doc/BUILDING.md</code></a> says
+(macOS, Linux and Windows), and put its tools on the <code>PATH</code>.</p>
+<p>Once it is published, install it with the Koloq installer (Linux and macOS):</p>
+<pre><code class="language-sh"><span class="nf">curl</span> <span class="nb">-fsSL</span> https://koloq.org/install.sh <span class="o">|</span> <span class="nf">sh</span> <span class="nb">-s</span> <span class="nb">--</span> <span class="nb">--version</span> <span class="o">&lt;</span>build<span class="o">&gt;</span>
+</code></pre>
+<p>Add <code>--no-use</code> to install it beside another build without making it the default. The other
+ways to install Koloq, Windows included, are on <a href="https://koloq.org/install/">koloq.org</a>.</p>
+<h2 id="2-the-library-in-your-package">2. The library, in your package</h2>
+<p>Add <code>kam</code> to the dependencies of your package, from the public repository. Until its tag
+<code>v0.1.0</code> is published, take it from the branch <code>main</code>:</p>
+<pre><code class="language-sh"><span class="nf">koloq</span> add kam <span class="nb">--git</span> https://github.com/koloq-lang/kam \
+    <span class="nb">--branch</span> main <span class="nb">--subdir</span> kam
+</code></pre>
+<p>Once the tag is published, take that version:</p>
+<pre><code class="language-sh"><span class="nf">koloq</span> add kam <span class="nb">--git</span> https://github.com/koloq-lang/kam \
+    <span class="nb">--tag</span> v0.1.0 <span class="nb">--subdir</span> kam
+</code></pre>
+<p>which writes in its <code>koloq.toml</code>:</p>
+<pre><code class="language-toml"><span class="nc">[dependencies]</span>
+<span class="nf">kam</span> <span class="o">=</span> <span class="p">{</span> <span class="nf">git</span> <span class="o">=</span> <span class="s">&quot;https://github.com/koloq-lang/kam&quot;</span><span class="p">,</span> <span class="nf">tag</span> <span class="o">=</span> <span class="s">&quot;v0.1.0&quot;</span><span class="p">,</span> <span class="nf">subdir</span> <span class="o">=</span> <span class="s">&quot;kam&quot;</span> <span class="p">}</span>
+</code></pre>
+<p>Then <code>import kam</code> in your code: <code>kam.version()</code> gives <code>0.1.0</code>.</p>
+<h2 id="3-the-agent">3. The agent</h2>
+<p>The first program that opens the bus of a session starts the agent, <code>kamagent</code>: the program
+named by <code>KAM_AGENT</code> (a <code>.kqx</code>, or a command), else <code>kamagent.kqx</code> beside the program, else
+<code>kamagent</code> on the <code>PATH</code>. Build it from the repository:</p>
+<pre><code class="language-sh"><span class="nf">git</span> clone https://github.com/koloq-lang/kam kam
+<span class="nf">cd</span> kam
+<span class="nf">koloq</span> build
+<span class="nf">export</span> KAM_AGENT=<span class="s">&quot;$PWD/target/debug/kamagent.kqx&quot;</span>
+</code></pre>
+<p>The same build gives the examples: <code>target/debug/session.kqx</code> is the example of two programs
+on the bus of a session, which the <a href="examples/index.html">examples</a> describe.</p>
+<h2 id="check-it">Check it</h2>
+<p>In the clone:</p>
+<pre><code class="language-sh"><span class="nf">koloq</span> run <span class="nb">-p</span> kamagent <span class="nb">--</span> <span class="nb">--version</span>    <span class="c1"># kamagent 0.1.0</span>
+</code></pre>
+<p>Next: <a href="guide/index.html">the guide</a>, from your first actor on the bus.</p>
+</div>
+
+    </main>
+    <footer>
+      <div class="wrap">
+        <p>Copyright © 2026 Koloq contributors. MIT OR Apache-2.0. KAM 0.1.0 · <a href="https://github.com/koloq-lang/kam">Source on GitHub</a> · <a href="https://koloq.org/">Koloq</a></p>
+      </div>
+    </footer>
+    <script>
+      document.getElementById('theme').addEventListener('click', () => {
+        const root = document.documentElement;
+        const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        root.dataset.theme = dark ? 'light' : 'dark';
+        try { localStorage.setItem('theme', root.dataset.theme); } catch {}
+      });
+    </script>
+  </body>
+</html>

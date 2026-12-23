@@ -1,0 +1,108 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Koloq contributors
+     SPDX-License-Identifier: MIT OR Apache-2.0
+     The frame of every page of the site of KAM (that of koloq.org, src/layouts/Page.astro).
+     site/build_site.kq replaces each @@NAME@@;  is the way back to the root of the
+     site from the page ("", "../"), so that the site works under any address. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Koloq Actor Mesh (KAM)</title>
+    <meta name="description" content="The Koloq Actor Mesh (KAM): the actors of several Koloq programs find and call one another as the actors of one program do. Tier 0: the programs of one machine." />
+    <link rel="canonical" href="https://koloq-lang.github.io/kam/" />
+    <link rel="icon" type="image/svg+xml" href="assets/brand/koloq_mesh_favicon.svg" />
+    <link rel="stylesheet" href="assets/site.css" />
+    <meta property="og:title" content="Koloq Actor Mesh (KAM)" />
+    <meta property="og:description" content="The Koloq Actor Mesh (KAM): the actors of several Koloq programs find and call one another as the actors of one program do. Tier 0: the programs of one machine." />
+    <script>
+      try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="index.html"><img src="assets/brand/koloq_mesh_mark.svg" width="32" height="32" alt="" /><span class="word">koloq</span> <span class="kam">KAM</span></a>
+        <nav aria-label="Main">
+          <a href="guide/index.html">Guide</a>
+          <a href="examples/index.html">Examples</a>
+          <a href="api/kam/index.html">API</a>
+          <a href="install.html">Install</a>
+          <a href="https://github.com/koloq-lang/kam">GitHub</a>
+          <a href="https://koloq.org/">Koloq</a>
+        </nav>
+        <button id="theme" type="button" aria-label="Switch between light and dark">◐</button>
+      </div>
+    </header>
+    <main id="content">
+<div class="wrap">
+<!-- description: The Koloq Actor Mesh (KAM): the actors of several Koloq programs find and call one another as the actors of one program do. Tier 0: the programs of one machine. -->
+<!-- class: wrap -->
+<div class="hero">
+<div>
+<h1>Actors that reach <span class="grad">across programs</span></h1>
+<p class="lead">The Koloq Actor Mesh (KAM) lets the actors of several Koloq programs find, call and supervise one another as the actors of one program do: an actor calls an actor of another program with <code>await</code>, through the contract it implements.</p>
+<p class="note badge">KAM 0.1.0: tier 0, the programs of one machine</p>
+<div class="buttons"><a class="button main" href="guide/index.html">Read the guide</a><a class="button" href="install.html">Install</a><a class="button" href="https://github.com/koloq-lang/kam">GitHub</a></div>
+</div>
+<p class="mesh-logo"><img class="on-light" src="assets/brand/koloq_mesh_logo_light.svg" width="481" height="193" alt="Koloq Actor Mesh" /><img class="on-dark" src="assets/brand/koloq_mesh_logo_dark.svg" width="481" height="193" alt="Koloq Actor Mesh" /></p>
+</div>
+<section>
+<h2 id="the-bus">The bus</h2>
+<p>A program opens a <strong>bus</strong>, puts some of its actors on it under names, and reaches the
+actors other programs put there. The calls go from one program to the other directly; the
+agent of the bus, <code>kamagent</code>, only keeps the directory of the names.</p>
+<div class="cards">
+<div class="card">
+<h4 id="publish-an-actor">Publish an actor</h4>
+<p>An actor class that extends <code>kam.BusActor</code> and implements an <code>actor interface</code> is published under a name. Nothing else in its code changes: it may still hold files, sockets and native resources.</p>
+</div>
+<div class="card">
+<h4 id="call-it-from-another-program">Call it from another program</h4>
+<p>Another program looks the name up, gets a reference typed by the contract, and calls it with <code>await</code>, as it calls its own actors. A failure of the other program is an exception it can catch.</p>
+</div>
+<div class="card">
+<h4 id="nothing-to-install-but-koloq">Nothing to install but Koloq</h4>
+<p>The bus of a user's session needs no cluster and no service: the first program that opens it starts the agent, which stops once nobody uses it.</p>
+</div>
+<div class="card">
+<h4 id="tested-like-one-program">Tested like one program</h4>
+<p>The bus of a process, <code>kam.open(kam.Scope.PROCESS)</code>, holds the actors of several parts of a program in one process: its tests run on it, with nothing started beside them.</p>
+</div>
+</div>
+</section>
+<section>
+<h2 id="delivered-in-tiers">Delivered in tiers</h2>
+<p>Each tier is usable on its own and contains the ones before it. <strong>Tier 0 is the one
+available</strong>; the others are planned.</p>
+<dl class="uses">
+<div><dt>0. One machine</dt><dd>The programs of one user talk on the bus of their session, without a cluster.</dd></div>
+<div><dt>1. Many machines</dt><dd>The distributed application: the cluster, fixed placement, the directory, security.</dd></div>
+<div><dt>2. Resident actors</dt><dd>Actors that KAM may put to sleep, move to another machine and bring back after a crash.</dd></div>
+<div><dt>3. Live migration</dt><dd>Resident actors captured while they wait on a call, and moved live.</dd></div>
+</dl>
+</section>
+<section class="end">
+<h2 id="start">Start</h2>
+<p class="intro">Install Koloq and KAM, then follow the guide from your first actor on the bus to the tests of your programs.</p>
+<div class="buttons"><a class="button main" href="install.html">Install</a><a class="button" href="guide/index.html">Guide</a><a class="button" href="examples/index.html">Examples</a><a class="button" href="api/kam/index.html">API reference</a></div>
+</section>
+</div>
+
+    </main>
+    <footer>
+      <div class="wrap">
+        <p>Copyright © 2026 Koloq contributors. MIT OR Apache-2.0. KAM 0.1.0 · <a href="https://github.com/koloq-lang/kam">Source on GitHub</a> · <a href="https://koloq.org/">Koloq</a></p>
+      </div>
+    </footer>
+    <script>
+      document.getElementById('theme').addEventListener('click', () => {
+        const root = document.documentElement;
+        const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        root.dataset.theme = dark ? 'light' : 'dark';
+        try { localStorage.setItem('theme', root.dataset.theme); } catch {}
+      });
+    </script>
+  </body>
+</html>

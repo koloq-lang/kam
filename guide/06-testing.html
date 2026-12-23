@@ -1,0 +1,347 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Koloq contributors
+     SPDX-License-Identifier: MIT OR Apache-2.0
+     The frame of every page of the site of KAM (that of koloq.org, src/layouts/Page.astro).
+     site/build_site.kq replaces each @@NAME@@; ../ is the way back to the root of the
+     site from the page ("", "../"), so that the site works under any address. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>6. Testing — KAM</title>
+    <meta name="description" content="KAM gives you two places to test on, and a bench:" />
+    <link rel="canonical" href="https://koloq-lang.github.io/kam/guide/06-testing.html" />
+    <link rel="icon" type="image/svg+xml" href="../assets/brand/koloq_mesh_favicon.svg" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <meta property="og:title" content="6. Testing — KAM" />
+    <meta property="og:description" content="KAM gives you two places to test on, and a bench:" />
+    <script>
+      try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="../index.html"><img src="../assets/brand/koloq_mesh_mark.svg" width="32" height="32" alt="" /><span class="word">koloq</span> <span class="kam">KAM</span></a>
+        <nav aria-label="Main">
+          <a href="../guide/index.html" aria-current="page">Guide</a>
+          <a href="../examples/index.html">Examples</a>
+          <a href="../api/kam/index.html">API</a>
+          <a href="../install.html">Install</a>
+          <a href="https://github.com/koloq-lang/kam">GitHub</a>
+          <a href="https://koloq.org/">Koloq</a>
+        </nav>
+        <button id="theme" type="button" aria-label="Switch between light and dark">◐</button>
+      </div>
+    </header>
+    <main id="content">
+<div class="wrap prose doc">
+<h1>6. Testing</h1>
+<p>KAM gives you two places to test on, and a bench:</p>
+<ul>
+<li><strong>the bus of a process</strong>, for the tests of your actors: no agent, no other program, as
+fast as any unit test;</li>
+<li><strong>a session of <code>kam.testing</code></strong>, for the tests of your programs together: real programs,
+each a node, and the agent they start, in a session the test makes and removes;</li>
+<li><strong><code>kam-bench local</code></strong>, which plays the scenarios of tier 0 on your machine.</li>
+</ul>
+<h2 id="on-the-bus-of-a-process">On the bus of a process</h2>
+<p><code>kam.open(kam.Scope.PROCESS)</code> gives the bus of the test program alone. Your actors are
+connected and called on it as on any bus, and <code>koloq test</code> puts the manifests your packages
+deploy on the path of the resources (<code>target/debug/resources</code>), so the names are those of
+your manifests: a test program on this bus needs nothing more.</p>
+<p>Tests import the library of a package (Koloq's rule): put your actors in <code>src/lib.kq</code>, and
+the program, when there is one, in <code>src/main.kq</code>, as the example <code>bakery</code> does
+(<code>targets = [&quot;kqs&quot;, &quot;kqx&quot;]</code>). A test of the actors of the example <code>kitchen</code> (the example has
+no tests of its own: this one would be its <code>tests/kitchen.kq</code>):</p>
+<pre><code class="language-koloq"><span class="kn">program</span> <span class="n">kitchen_test</span>
+
+<span class="kn">import</span> <span class="n">test</span>
+<span class="kn">import</span> <span class="n">kam</span>
+<span class="kn">import</span> <span class="n">kitchen</span>
+
+<span class="sd">/# The bus of this test program alone: no agent, no other program. #/</span>
+<span class="kd">fn</span> <span class="nf">a_bus</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">kam</span><span class="p">.</span><span class="n">Bus</span> <span class="p">{</span>
+    <span class="k">return</span> <span class="n">kam</span><span class="p">.</span><span class="n">open</span><span class="p">(</span><span class="n">kam</span><span class="p">.</span><span class="n">Scope</span><span class="p">.</span><span class="n">PROCESS</span><span class="p">)</span>
+<span class="p">}</span>
+
+<span class="kd">fn</span> <span class="nf">test_the_oven_bakes_for_its_caller</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+    <span class="kd">val</span> <span class="n">bus</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">Bus</span> <span class="o">=</span> <span class="n">a_bus</span><span class="p">(</span><span class="p">)</span>
+    <span class="n">_</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">connect</span><span class="o">&lt;</span><span class="n">kitchen</span><span class="p">.</span><span class="n">OvenApi</span><span class="o">&gt;</span><span class="p">(</span><span class="k">spawn</span><span class="o">&lt;</span><span class="n">kitchen</span><span class="p">.</span><span class="n">Oven</span><span class="o">&gt;</span><span class="p">(</span><span class="p">)</span><span class="p">,</span> <span class="s">&quot;kam:kitchen.oven&quot;</span><span class="p">)</span>
+    <span class="kd">val</span> <span class="n">oven</span> <span class="p">:</span> <span class="n">kitchen</span><span class="p">.</span><span class="n">OvenApi</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">lookup</span><span class="o">&lt;</span><span class="n">kitchen</span><span class="p">.</span><span class="n">OvenApi</span><span class="o">&gt;</span><span class="p">(</span><span class="s">&quot;kam:kitchen.oven&quot;</span><span class="p">)</span>
+    <span class="kd">val</span> <span class="n">baked</span> <span class="p">:</span> <span class="kt">string</span> <span class="o">=</span> await <span class="n">oven</span><span class="p">.</span><span class="n">bake</span><span class="p">(</span><span class="s">&quot;bread&quot;</span><span class="p">)</span>
+    <span class="n">test</span><span class="p">.</span><span class="n">assert_eq</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="p">(</span><span class="n">baked</span><span class="p">,</span> <span class="s">&quot;bread baked for {bus.caller().principal}&quot;</span><span class="p">)</span>
+    <span class="kd">val</span> <span class="n">count</span> <span class="p">:</span> <span class="kt">int32</span> <span class="o">=</span> await <span class="n">oven</span><span class="p">.</span><span class="n">baked</span><span class="p">(</span><span class="p">)</span>
+    <span class="n">test</span><span class="p">.</span><span class="n">assert_eq</span><span class="o">&lt;</span><span class="kt">int32</span><span class="o">&gt;</span><span class="p">(</span><span class="n">count</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="n">bus</span><span class="p">.</span><span class="n">disconnect</span><span class="p">(</span><span class="s">&quot;kam:kitchen.oven&quot;</span><span class="p">)</span>
+<span class="p">}</span>
+
+<span class="kd">fn</span> <span class="nf">test_the_bakers_are_a_pool</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+    <span class="kd">val</span> <span class="n">bus</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">Bus</span> <span class="o">=</span> <span class="n">a_bus</span><span class="p">(</span><span class="p">)</span>
+    <span class="n">test</span><span class="p">.</span><span class="n">assert_eq</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="p">(</span><span class="n">bus</span><span class="p">.</span><span class="n">describe</span><span class="p">(</span><span class="s">&quot;kam:kitchen.baker&quot;</span><span class="p">)</span><span class="p">.</span><span class="n">kind</span><span class="p">,</span> <span class="s">&quot;actor-pool&quot;</span><span class="p">)</span>
+    <span class="n">test</span><span class="p">.</span><span class="n">assert_throws</span><span class="o">&lt;</span><span class="n">kam</span><span class="p">.</span><span class="n">NoNodeException</span><span class="o">&gt;</span><span class="p">(</span><span class="ow">||</span> <span class="p">{</span> <span class="n">_</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">get</span><span class="o">&lt;</span><span class="n">kitchen</span><span class="p">.</span><span class="n">BakerApi</span><span class="o">&gt;</span><span class="p">(</span><span class="s">&quot;kam:kitchen.baker&quot;</span><span class="p">)</span> <span class="p">}</span><span class="p">)</span>
+    <span class="n">test</span><span class="p">.</span><span class="n">assert_throws</span><span class="o">&lt;</span><span class="n">kam</span><span class="p">.</span><span class="n">WrongKindException</span><span class="o">&gt;</span><span class="p">(</span><span class="ow">||</span> <span class="p">{</span> <span class="n">_</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">connect</span><span class="o">&lt;</span><span class="n">kitchen</span><span class="p">.</span><span class="n">BakerApi</span><span class="o">&gt;</span><span class="p">(</span><span class="k">spawn</span><span class="o">&lt;</span><span class="n">kitchen</span><span class="p">.</span><span class="n">Baker</span><span class="o">&gt;</span><span class="p">(</span><span class="p">)</span><span class="p">,</span> <span class="s">&quot;kam:kitchen.baker&quot;</span><span class="p">)</span> <span class="p">}</span><span class="p">)</span>
+<span class="p">}</span>
+
+<span class="kd">fn</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">int32</span> <span class="p">{</span>
+    <span class="kd">var</span> <span class="n">runner</span> <span class="p">:</span> <span class="n">test</span><span class="p">.</span><span class="n">TestRunner</span> <span class="o">=</span> <span class="n">test</span><span class="p">.</span><span class="n">TestRunner</span><span class="p">(</span><span class="p">)</span>
+    <span class="n">runner</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="s">&quot;the oven bakes for its caller&quot;</span><span class="p">,</span> <span class="n">test_the_oven_bakes_for_its_caller</span><span class="p">)</span>
+    <span class="n">runner</span><span class="p">.</span><span class="n">add</span><span class="p">(</span><span class="s">&quot;the bakers are a pool&quot;</span><span class="p">,</span> <span class="n">test_the_bakers_are_a_pool</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">runner</span><span class="p">.</span><span class="n">run_and_report</span><span class="p">(</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre>
+<p><code>koloq test -p kitchen</code> runs it; run as a program, it ends with:</p>
+<!-- guide: output lines -->
+<pre><code class="language-text">[PASS] the bakers are a pool (0 ms)
+2 cases: 2 PASS, 0 FAIL, 0 ERROR, 0 SKIP
+</code></pre>
+<h2 id="programs-together-kamtesting">Programs together: <code>kam.testing</code></h2>
+<p><code>import kam.testing</code> is the bench of tier 0. A test makes a <strong>session</strong>, <code>kam.testing.session()</code>:
+a directory of its own, yours alone, with a file of the agent whose delays the test gives.
+It starts programs in it, each a node of its own, stops them, freezes them, kills the agent,
+and joins the bus of the session itself.</p>
+<p>The tests of the example <code>bakery</code>, <code>examples/bakery/tests/bakery.kq</code>, run the real
+<code>bakery.kqx</code>; <code>koloq test -p bakery</code> runs them. Three helpers of that file are not shown
+here: <code>bakery_kqx()</code> and <code>here_agent()</code> give the paths of <code>bakery.kqx</code> and <code>kamagent.kqx</code>
+the build made, and <code>reaching(bus, verb, url)</code> tries the verb on the URL and gives what
+happened as a text: <code>&quot;found&quot;</code>, or the exception it raised (<code>&quot;UnknownIdentity&quot;</code>, ...). The
+tests share one session, made at the first test:</p>
+<!-- guide: excerpt examples/bakery/tests/bakery.kq -->
+<pre><code class="language-koloq"><span class="kd">fn</span> <span class="nf">quick</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kd">struct</span> <span class="nc">kam</span><span class="p">.</span><span class="n">testing</span><span class="p">.</span><span class="n">Durations</span> <span class="p">{</span>
+    <span class="kd">var</span> <span class="n">d</span> <span class="p">:</span> <span class="kd">struct</span> <span class="nc">kam</span><span class="p">.</span><span class="n">testing</span><span class="p">.</span><span class="n">Durations</span> <span class="o">=</span> <span class="p">{</span> <span class="n">wait_ms</span><span class="p">:</span> <span class="mi">20000</span><span class="p">,</span> <span class="n">idle_ms</span><span class="p">:</span> <span class="mi">5000</span> <span class="p">}</span>
+    <span class="k">return</span> <span class="n">d</span>
+<span class="p">}</span>
+<span class="c1">// ...</span>
+<span class="sd">/#
+The session of the tests. A program joins the bus of one session, the first it opens: the
+tests share this one, and run in the order they are added.
+#/</span>
+<span class="kd">var</span> <span class="n">shared</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">testing</span><span class="p">.</span><span class="n">TestSession</span>
+
+<span class="kd">fn</span> <span class="nf">a_session</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">kam</span><span class="p">.</span><span class="n">testing</span><span class="p">.</span><span class="n">TestSession</span> <span class="p">{</span>
+    <span class="k">if</span> <span class="n">shared</span> <span class="o">==</span> <span class="kc">nil</span> <span class="p">{</span>
+        <span class="n">shared</span> <span class="o">=</span> <span class="n">kam</span><span class="p">.</span><span class="n">testing</span><span class="p">.</span><span class="n">session</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">quick</span><span class="p">(</span><span class="p">)</span><span class="p">)</span>
+        <span class="n">shared</span><span class="p">.</span><span class="n">use_agent</span><span class="p">(</span><span class="n">here_agent</span><span class="p">(</span><span class="p">)</span><span class="p">)</span>
+        <span class="n">shared</span><span class="p">.</span><span class="n">use_program</span><span class="p">(</span><span class="n">bakery_kqx</span><span class="p">(</span><span class="p">)</span><span class="p">)</span>
+    <span class="p">}</span>
+    <span class="k">return</span> <span class="n">shared</span>
+<span class="p">}</span>
+</code></pre>
+<p>A test starts the program that serves, <strong>waits until its name is published</strong>, and kills it
+<strong>whatever happens</strong>, in a <code>finally</code>: a test that fails early leaves no program running, and
+the next test can start it again. The helper takes the part of the test as a function:</p>
+<!-- guide: excerpt examples/bakery/tests/bakery.kq -->
+<pre><code class="language-koloq"><span class="kd">fn</span> <span class="nf">with_the_oven</span><span class="p">(</span><span class="n">part</span> <span class="p">:</span> <span class="kd">fn</span><span class="p">(</span><span class="n">kam</span><span class="p">.</span><span class="n">testing</span><span class="p">.</span><span class="n">TestSession</span><span class="p">,</span> <span class="n">kam</span><span class="p">.</span><span class="n">Bus</span><span class="p">)</span><span class="p">)</span> <span class="p">{</span>
+    <span class="kd">var</span> <span class="n">s</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">testing</span><span class="p">.</span><span class="n">TestSession</span> <span class="o">=</span> <span class="n">a_session</span><span class="p">(</span><span class="p">)</span>
+    <span class="n">_</span> <span class="o">=</span> <span class="n">s</span><span class="p">.</span><span class="n">start</span><span class="p">(</span><span class="s">&quot;oven&quot;</span><span class="p">,</span> <span class="p">[</span><span class="s">&quot;serve&quot;</span><span class="p">]</span><span class="p">)</span>
+    <span class="kd">val</span> <span class="n">bus</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">Bus</span> <span class="o">=</span> <span class="n">s</span><span class="p">.</span><span class="n">bus</span><span class="p">(</span><span class="p">)</span>
+    <span class="k">try</span> <span class="p">{</span>
+        <span class="n">s</span><span class="p">.</span><span class="n">wait_until</span><span class="p">(</span><span class="s">&quot;the oven is published&quot;</span><span class="p">,</span> <span class="ow">||</span> <span class="o">-&gt;</span> <span class="kt">bool</span> <span class="p">{</span> <span class="k">return</span> <span class="n">reaching</span><span class="p">(</span><span class="n">bus</span><span class="p">,</span> <span class="s">&quot;lookup&quot;</span><span class="p">,</span> <span class="s">&quot;kam:kitchen.oven&quot;</span><span class="p">)</span> <span class="o">==</span> <span class="s">&quot;found&quot;</span> <span class="p">}</span><span class="p">)</span>
+        <span class="n">part</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="n">bus</span><span class="p">)</span>
+    <span class="p">}</span> <span class="k">finally</span> <span class="p">{</span>
+        <span class="n">s</span><span class="p">.</span><span class="n">kill</span><span class="p">(</span><span class="s">&quot;oven&quot;</span><span class="p">)</span>
+    <span class="p">}</span>
+    <span class="n">s</span><span class="p">.</span><span class="n">wait_until</span><span class="p">(</span><span class="s">&quot;the oven is withdrawn&quot;</span><span class="p">,</span> <span class="ow">||</span> <span class="o">-&gt;</span> <span class="kt">bool</span> <span class="p">{</span> <span class="k">return</span> <span class="n">reaching</span><span class="p">(</span><span class="n">bus</span><span class="p">,</span> <span class="s">&quot;lookup&quot;</span><span class="p">,</span> <span class="s">&quot;kam:kitchen.oven&quot;</span><span class="p">)</span> <span class="o">==</span> <span class="s">&quot;UnknownIdentity&quot;</span> <span class="p">}</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre>
+<p>The part runs the program that calls to its end, and calls the oven itself, as a third
+program:</p>
+<!-- guide: excerpt examples/bakery/tests/bakery.kq -->
+<pre><code class="language-koloq"><span class="kd">fn</span> <span class="nf">call_from_one_program_to_the_other</span><span class="p">(</span><span class="n">s</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">testing</span><span class="p">.</span><span class="n">TestSession</span><span class="p">,</span> <span class="n">bus</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">Bus</span><span class="p">)</span> <span class="p">{</span>
+    <span class="c1">// The program that calls is the application&#x27;s own, run to its end.</span>
+    <span class="kd">val</span> <span class="n">user</span> <span class="p">:</span> <span class="kt">string</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">caller</span><span class="p">(</span><span class="p">)</span><span class="p">.</span><span class="n">principal</span>
+    <span class="kd">val</span> <span class="n">out</span> <span class="p">:</span> <span class="n">process</span><span class="p">.</span><span class="n">Output</span> <span class="o">=</span> <span class="n">s</span><span class="p">.</span><span class="n">run</span><span class="p">(</span><span class="s">&quot;client&quot;</span><span class="p">,</span> <span class="p">[</span><span class="s">&quot;order&quot;</span><span class="p">,</span> <span class="s">&quot;bread&quot;</span><span class="p">]</span><span class="p">)</span>
+    <span class="n">test</span><span class="p">.</span><span class="n">assert_eq</span><span class="o">&lt;</span><span class="kt">int32</span><span class="o">&gt;</span><span class="p">(</span><span class="n">out</span><span class="p">.</span><span class="n">code</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+    <span class="n">test</span><span class="p">.</span><span class="n">assert_eq</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="p">(</span><span class="n">process</span><span class="p">.</span><span class="n">stdout_string</span><span class="p">(</span><span class="n">out</span><span class="p">)</span><span class="p">,</span> <span class="s">&quot;bread baked for {user}\n&quot;</span><span class="p">)</span>
+    <span class="c1">// And the test itself, a third program, calls the oven too.</span>
+    <span class="kd">val</span> <span class="n">oven</span> <span class="p">:</span> <span class="n">kitchen</span><span class="p">.</span><span class="n">OvenApi</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">lookup</span><span class="o">&lt;</span><span class="n">kitchen</span><span class="p">.</span><span class="n">OvenApi</span><span class="o">&gt;</span><span class="p">(</span><span class="s">&quot;kam:kitchen.oven&quot;</span><span class="p">)</span>
+    <span class="kd">val</span> <span class="n">said</span> <span class="p">:</span> <span class="kt">string</span> <span class="o">=</span> await <span class="n">oven</span><span class="p">.</span><span class="n">bake</span><span class="p">(</span><span class="s">&quot;rolls&quot;</span><span class="p">)</span>
+    <span class="n">test</span><span class="p">.</span><span class="n">assert_eq</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="p">(</span><span class="n">said</span><span class="p">,</span> <span class="s">&quot;rolls baked for {user}&quot;</span><span class="p">)</span>
+    <span class="kd">val</span> <span class="n">n</span> <span class="p">:</span> <span class="kt">int32</span> <span class="o">=</span> await <span class="n">oven</span><span class="p">.</span><span class="n">baked</span><span class="p">(</span><span class="p">)</span>
+    <span class="n">test</span><span class="p">.</span><span class="n">assert_eq</span><span class="o">&lt;</span><span class="kt">int32</span><span class="o">&gt;</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+<span class="p">}</span>
+
+<span class="kd">fn</span> <span class="nf">test_a_call_from_one_program_to_the_other</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+    <span class="n">with_the_oven</span><span class="p">(</span><span class="n">call_from_one_program_to_the_other</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre>
+<p>Unlike a test on the bus of a process, this test program joins the bus of a session, so it
+must run as a node, and <code>koloq test</code> runs it so only when told. That is what a <strong>case</strong> of
+<code>tests/cases.toml</code> is for, a file of Koloq's test tool: <code>vm_args</code> are the options of the
+virtual machine, and <code>env</code> sets the path of the resources to those of the run (<code>{bin}</code> is
+the directory of the built programs), where the manifests of the application are:</p>
+<!-- guide: excerpt examples/bakery/tests/cases.toml -->
+<pre><code class="language-toml"><span class="nc">[[case]]</span>
+<span class="nf">id</span> <span class="o">=</span> <span class="s">&quot;bakery&quot;</span>
+<span class="nf">program</span> <span class="o">=</span> <span class="s">&quot;bakery&quot;</span>
+<span class="nf">vm_args</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;--host&quot;</span><span class="p">,</span> <span class="s">&quot;--node&quot;</span><span class="p">,</span> <span class="s">&quot;driver&quot;</span><span class="p">]</span>
+<span class="nf">timeout</span> <span class="o">=</span> <span class="mi">180</span>
+<span class="nf">env</span> <span class="o">=</span> <span class="p">{</span> <span class="nf">KOLOQ_RESOURCE_PATH</span> <span class="o">=</span> <span class="s">&quot;{bin}/resources&quot;</span> <span class="p">}</span>
+</code></pre>
+<p>And its <code>main</code> stops the session at the end, which ends what it started:</p>
+<!-- guide: excerpt examples/bakery/tests/bakery.kq -->
+<pre><code class="language-koloq">    <span class="kd">val</span> <span class="n">code</span> <span class="p">:</span> <span class="kt">int32</span> <span class="o">=</span> <span class="n">runner</span><span class="p">.</span><span class="n">run_and_report</span><span class="p">(</span><span class="p">)</span>
+    <span class="n">a_session</span><span class="p">(</span><span class="p">)</span><span class="p">.</span><span class="n">stop</span><span class="p">(</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">code</span>
+</code></pre>
+<h3 id="what-a-session-gives">What a session gives</h3>
+<table>
+<thead>
+<tr>
+<th>call</th>
+<th>what it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kam.testing.session()</code></td>
+<td>a session under the seed and the delays of the run; <code>session(seed, delays)</code> under yours</td>
+</tr>
+<tr>
+<td><code>use_program(kqx)</code>, <code>use_agent(kqx)</code></td>
+<td>the program <code>start</code> and <code>run</code> play by default, and the agent the programs start</td>
+</tr>
+<tr>
+<td><code>start(node, args)</code></td>
+<td>starts the program as the node <code>node</code>; it runs until it ends or the session stops it</td>
+</tr>
+<tr>
+<td><code>run(node, args)</code></td>
+<td>runs it to its end and gives its exit status and output; past the bound of a wait, it is killed</td>
+</tr>
+<tr>
+<td><code>kill(node)</code>, <code>pause(node)</code>, <code>resume(node)</code></td>
+<td>kills it (<code>SIGKILL</code>), freezes it (<code>SIGSTOP</code>), lets it go on</td>
+</tr>
+<tr>
+<td><code>kill_agent()</code>, <code>pause_agent()</code>, <code>resume_agent()</code></td>
+<td>the same for the agent; <code>agent_pid()</code>, <code>agent_listens()</code> look at it</td>
+</tr>
+<tr>
+<td><code>bus()</code></td>
+<td>the bus of the session, joined by the test program</td>
+</tr>
+<tr>
+<td><code>wait_until(what, check)</code></td>
+<td>waits until <code>check</code> holds, within the bound of the session's waits</td>
+</tr>
+<tr>
+<td><code>draw(bound)</code>, <code>pick(items)</code>, <code>seed()</code></td>
+<td>a number, an element, drawn from the seed of the session</td>
+</tr>
+<tr>
+<td><code>dir()</code>, <code>agent_file()</code></td>
+<td>the directory of the session, and the file of its agent</td>
+</tr>
+<tr>
+<td><code>stop()</code></td>
+<td>kills what the session started that still runs (a node started again included), then the agent, and removes the directory</td>
+</tr>
+</tbody>
+</table>
+<p>A program the session starts may say it is ready by <code>kam.testing.mark_ready()</code>; the test
+waits for it with <code>wait_ready(node)</code>.</p>
+<h3 id="three-habits">Three habits</h3>
+<ul>
+<li><strong>Wait for a state, never for a delay.</strong> There is no <code>sleep</code> in a test of the bench:
+<code>wait_until(&quot;the oven is withdrawn&quot;, check)</code> looks at the check every 20 ms, and fails
+past its bound with a <code>kam.testing.WaitException</code> that says what it waited for.</li>
+<li><strong>Draw by the seed.</strong> What a test draws by chance it draws from the session
+(<code>draw</code>, <code>pick</code>), never from a clock: print <code>seed()</code> when a test fails, and the run is
+played again under the same draws with <code>KAM_TEST_SEED</code> set to it.</li>
+<li><strong>The delays are parameters</strong>: the bound of a wait (20 s by default) and the idle delay of
+the agent (5 s). <code>kam.testing.session()</code> takes them from the environment of the run,
+<code>KAM_TEST_WAIT</code> and <code>KAM_TEST_IDLE</code> (durations, such as <code>30s</code>), and its seed from
+<code>KAM_TEST_SEED</code>: a slow machine gets longer bounds without a change to the test.
+<code>session(seed, delays)</code>, as <code>bakery</code>'s tests use it, takes yours and reads none of them.</li>
+</ul>
+<p>A program joins the bus of one session, the first it opens: the tests of one test program
+share one session, as <code>bakery</code>'s do.</p>
+<h2 id="the-bench-kam-bench-local">The bench: <code>kam-bench local</code></h2>
+<p><code>kam-bench local</code> plays the scenarios of tier 0 on your machine, each a node of its own, with
+the agent of their session:</p>
+<pre><code class="language-sh"><span class="nf">koloq</span> build
+<span class="nf">kqvm</span> target/debug/kam-bench.kqx local                     <span class="c1"># every scenario, under a seed it draws</span>
+<span class="nf">kqvm</span> target/debug/kam-bench.kqx local <span class="nb">--seed</span> 42 S07       <span class="c1"># one scenario, under a given seed</span>
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>scenario</th>
+<th>what it checks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S01</td>
+<td>the bus of the session: the agent started by the first program, killed, started again, the programs publishing their names again</td>
+</tr>
+<tr>
+<td>S02</td>
+<td>a peer of another account is refused: the session is the user's alone; <code>caller()</code> names the user</td>
+</tr>
+<tr>
+<td>S07</td>
+<td>the directory: an identity taken, an unknown name told from an unknown key, a publication seen at once, a withdrawal seen within a bound</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>option</th>
+<th>what it sets</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--seed N</code></td>
+<td>the seed of the pass; by default one is drawn</td>
+</tr>
+<tr>
+<td><code>--wait DUR</code></td>
+<td>the bound of a wait (20 s)</td>
+</tr>
+<tr>
+<td><code>--idle DUR</code></td>
+<td>the idle delay of the agent (5 s)</td>
+</tr>
+<tr>
+<td><code>--limit DUR</code></td>
+<td>the bound of a scenario (3 min): past it, the scenario is killed</td>
+</tr>
+<tr>
+<td><code>--report DIR</code></td>
+<td>where the report goes</td>
+</tr>
+</tbody>
+</table>
+<p><strong>The report</strong> of a pass is a directory named by its date and seed, under <code>--report</code>, else
+<code>KAM_BENCH_REPORTS</code>, else <code>kam/bench</code> under your Koloq directory: <code>report.txt</code>,
+<code>report.json</code> (the scenario, the level, the machine, the seed, the delays, the durations,
+the result, the measures) and the output of each scenario. A pass that fails prints the
+command that plays it again, under the same seed. It exits 0 when every scenario passed, 1
+when one failed, 2 for a wrong command.</p>
+<p>The level of this bench is <strong>N0</strong>: one machine, one account. The refusal of a program of
+another account needs a second account: S02 runs its other checks, reports that one
+<code>skipped</code> (and the scenario <code>passed</code> when nothing failed); it is played by hand.</p>
+<nav class="pager" aria-label="Chapters"><a class="prev" href="05-kamagent.html">← 5. The agent, kamagent</a><a class="next" href="07-observing.html">7. Measures, health and the journal →</a></nav>
+</div>
+
+    </main>
+    <footer>
+      <div class="wrap">
+        <p>Copyright © 2026 Koloq contributors. MIT OR Apache-2.0. KAM 0.1.0 · <a href="https://github.com/koloq-lang/kam">Source on GitHub</a> · <a href="https://koloq.org/">Koloq</a></p>
+      </div>
+    </footer>
+    <script>
+      document.getElementById('theme').addEventListener('click', () => {
+        const root = document.documentElement;
+        const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        root.dataset.theme = dark ? 'light' : 'dark';
+        try { localStorage.setItem('theme', root.dataset.theme); } catch {}
+      });
+    </script>
+  </body>
+</html>

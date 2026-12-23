@@ -1,0 +1,397 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Koloq contributors
+     SPDX-License-Identifier: MIT OR Apache-2.0
+     The frame of every page of the site of KAM (that of koloq.org, src/layouts/Page.astro).
+     site/build_site.kq replaces each @@NAME@@; ../ is the way back to the root of the
+     site from the page ("", "../"), so that the site works under any address. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>3. Kinds of names — KAM</title>
+    <meta name="description" content="Every published name has a kind, declared in the manifest by the key kind." />
+    <link rel="canonical" href="https://koloq-lang.github.io/kam/guide/03-kinds-of-names.html" />
+    <link rel="icon" type="image/svg+xml" href="../assets/brand/koloq_mesh_favicon.svg" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <meta property="og:title" content="3. Kinds of names — KAM" />
+    <meta property="og:description" content="Every published name has a kind, declared in the manifest by the key kind." />
+    <script>
+      try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="../index.html"><img src="../assets/brand/koloq_mesh_mark.svg" width="32" height="32" alt="" /><span class="word">koloq</span> <span class="kam">KAM</span></a>
+        <nav aria-label="Main">
+          <a href="../guide/index.html" aria-current="page">Guide</a>
+          <a href="../examples/index.html">Examples</a>
+          <a href="../api/kam/index.html">API</a>
+          <a href="../install.html">Install</a>
+          <a href="https://github.com/koloq-lang/kam">GitHub</a>
+          <a href="https://koloq.org/">Koloq</a>
+        </nav>
+        <button id="theme" type="button" aria-label="Switch between light and dark">◐</button>
+      </div>
+    </header>
+    <main id="content">
+<div class="wrap prose doc">
+<h1>3. Kinds of names</h1>
+<p>Every published name has a <strong>kind</strong>, declared in the manifest by the key <code>kind</code>. The kind
+says what the name designates, how many actors stand behind it, who makes them, and so
+which verbs of the bus apply to it:</p>
+<table>
+<thead>
+<tr>
+<th>kind</th>
+<th>instance key</th>
+<th>the actors behind the name</th>
+<th><code>connect</code></th>
+<th><code>lookup</code></th>
+<th><code>get</code></th>
+<th><code>instances</code>, <code>count</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>single</code></td>
+<td>none</td>
+<td>one at most, connected by a program</td>
+<td>yes, without a key</td>
+<td>yes</td>
+<td>yes</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>group</code></td>
+<td>yes</td>
+<td>as many as programs connect, one per key</td>
+<td>yes, with a key</td>
+<td>with a key</td>
+<td>with a key</td>
+<td>yes</td>
+</tr>
+<tr>
+<td><code>on-demand</code></td>
+<td>yes</td>
+<td>every key designates an actor, to be made at its first message by <code>factory</code>; at tier 0 no host makes it, and <code>get</code> raises <code>NoNodeException</code></td>
+<td>no: <code>get</code></td>
+<td>no: <code>get</code></td>
+<td>yes</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>actor-pool</code></td>
+<td>never in an URL</td>
+<td>stateless copies, to be made by <code>factory</code>, a call going to one of them; at tier 0 no host makes them, and <code>get</code> raises <code>NoNodeException</code></td>
+<td>no: <code>get</code></td>
+<td>no: <code>get</code></td>
+<td>yes, without a key</td>
+<td>no</td>
+</tr>
+</tbody>
+</table>
+<p>A verb called on a name of a kind it does not apply to raises <code>kam.WrongKindException</code>: its
+<code>kind</code> is the kind of the name, and its <code>verb</code> the verb to use instead. <code>resolve</code> does <code>get</code>
+for a name on demand or an actor pool, <code>lookup</code> for the others: use it when your program
+does not know the kind of the URL it was given. <code>describe</code> says the kind of a name, without
+running any code of its package.</p>
+<p>A fifth kind, <code>private</code>, is for nomads, which come after tier 0: a package that is not a
+KAM package of nomads (a manifest without a table <code>[mesh]</code>) and declares it is refused.</p>
+<h2 id="single-and-group-actors-your-program-connects">Single and group: actors your program connects</h2>
+<p>A <strong>single</strong> name has one actor, or none: <code>kam:counter</code>, without a key. A <strong>group</strong> has one
+actor per instance key, <code>kam:house.light/kitchen</code>, and any number of keys. In both cases
+your program creates the actor where it runs, with whatever its constructor needs, and
+connects it.</p>
+<p>Here a program connects a light per room under the group <code>house.light</code>, pages through them,
+and calls one by its key. Its manifest declares three names, one of each kind your program
+may declare at tier 0:</p>
+<pre><code class="language-toml"><span class="nc">[package]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;house&quot;</span>
+<span class="nf">version</span> <span class="o">=</span> <span class="s">&quot;0.1.0&quot;</span>
+<span class="nf">targets</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;kqx&quot;</span><span class="p">]</span>
+
+<span class="nc">[dependencies]</span>
+<span class="nf">kam</span> <span class="o">=</span> <span class="p">{</span> <span class="nf">git</span> <span class="o">=</span> <span class="s">&quot;https://github.com/koloq-lang/kam&quot;</span><span class="p">,</span> <span class="nf">tag</span> <span class="o">=</span> <span class="s">&quot;v0.1.0&quot;</span><span class="p">,</span> <span class="nf">subdir</span> <span class="o">=</span> <span class="s">&quot;kam&quot;</span> <span class="p">}</span>
+
+<span class="nc">[resolution]</span>
+<span class="nf">allow_global_libs</span> <span class="o">=</span> <span class="kc">false</span>
+
+<span class="nc">[resources]</span>
+<span class="nf">dir</span> <span class="o">=</span> <span class="s">&quot;.&quot;</span>
+<span class="nf">include</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;/koloq.toml&quot;</span><span class="p">]</span>
+
+<span class="c1"># One light per room: the program connects them.</span>
+<span class="nc">[[bus.actor]]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;house.light&quot;</span>
+<span class="nf">class</span> <span class="o">=</span> <span class="s">&quot;Light&quot;</span>
+<span class="nf">kind</span> <span class="o">=</span> <span class="s">&quot;group&quot;</span>
+
+<span class="c1"># A timer for any key, made at its first message by `factory`.</span>
+<span class="nc">[[bus.actor]]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;house.timer&quot;</span>
+<span class="nf">class</span> <span class="o">=</span> <span class="s">&quot;Timer&quot;</span>
+<span class="nf">kind</span> <span class="o">=</span> <span class="s">&quot;on-demand&quot;</span>
+<span class="nf">factory</span> <span class="o">=</span> <span class="s">&quot;new_timer&quot;</span>
+
+<span class="c1"># Interchangeable dimmers, as many as the load needs, made by `factory`.</span>
+<span class="nc">[[bus.actor]]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;house.dimmer&quot;</span>
+<span class="nf">class</span> <span class="o">=</span> <span class="s">&quot;Dimmer&quot;</span>
+<span class="nf">kind</span> <span class="o">=</span> <span class="s">&quot;actor-pool&quot;</span>
+<span class="nf">factory</span> <span class="o">=</span> <span class="s">&quot;new_dimmer&quot;</span>
+</code></pre>
+<pre><code class="language-koloq"><span class="kn">program</span> <span class="n">house</span>
+
+<span class="kn">import</span> <span class="n">io</span>
+<span class="kn">import</span> <span class="n">kam</span>
+
+<span class="kd">actor</span> <span class="kd">interface</span> <span class="n">LightApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">room</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">string</span>
+    <span class="kd">fn</span> <span class="nf">switch</span><span class="p">(</span><span class="n">on</span> <span class="p">:</span> <span class="kt">bool</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">string</span>
+<span class="p">}</span>
+
+<span class="sd">/# A light of the house: one per room, a group keyed by the room. #/</span>
+<span class="kd">actor</span> <span class="kd">class</span> <span class="nc">Light</span> <span class="k">extends</span> <span class="nc">kam</span><span class="p">.</span><span class="n">BusActor</span> <span class="kd">implements</span> <span class="n">LightApi</span> <span class="p">{</span>
+    <span class="k">private</span> <span class="kd">val</span> <span class="n">where</span> <span class="p">:</span> <span class="kt">string</span>
+    <span class="k">private</span> <span class="kd">var</span> <span class="n">lit</span> <span class="p">:</span> <span class="kt">bool</span> <span class="o">=</span> <span class="kc">false</span>
+
+    <span class="kd">fn</span> <span class="nf">init</span><span class="p">(</span><span class="n">where</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span> <span class="p">{</span>
+        <span class="bp">self</span><span class="p">.</span><span class="n">where</span> <span class="o">=</span> <span class="n">where</span>
+    <span class="p">}</span>
+
+    <span class="kd">fn</span> <span class="nf">room</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">string</span> <span class="p">{</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="p">.</span><span class="n">where</span>
+    <span class="p">}</span>
+
+    <span class="kd">fn</span> <span class="nf">switch</span><span class="p">(</span><span class="n">on</span> <span class="p">:</span> <span class="kt">bool</span><span class="p">)</span> <span class="kd">var</span> <span class="o">-&gt;</span> <span class="kt">string</span> <span class="p">{</span>
+        <span class="bp">self</span><span class="p">.</span><span class="n">lit</span> <span class="o">=</span> <span class="n">on</span>
+        <span class="k">if</span> <span class="n">on</span> <span class="p">{</span>
+            <span class="k">return</span> <span class="s">&quot;the light of the {self.where} is on&quot;</span>
+        <span class="p">}</span>
+        <span class="k">return</span> <span class="s">&quot;the light of the {self.where} is off&quot;</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+
+<span class="kd">actor</span> <span class="kd">interface</span> <span class="n">TimerApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">set</span><span class="p">(</span><span class="n">minutes</span> <span class="p">:</span> <span class="kt">int32</span><span class="p">)</span>
+<span class="p">}</span>
+
+<span class="sd">/# A timer for any key: made on demand where a host makes actors. #/</span>
+<span class="kd">actor</span> <span class="kd">class</span> <span class="nc">Timer</span> <span class="k">extends</span> <span class="nc">kam</span><span class="p">.</span><span class="n">BusActor</span> <span class="kd">implements</span> <span class="n">TimerApi</span> <span class="p">{</span>
+    <span class="k">private</span> <span class="kd">val</span> <span class="n">what</span> <span class="p">:</span> <span class="kt">string</span>
+
+    <span class="kd">fn</span> <span class="nf">init</span><span class="p">(</span><span class="n">what</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span> <span class="p">{</span>
+        <span class="bp">self</span><span class="p">.</span><span class="n">what</span> <span class="o">=</span> <span class="n">what</span>
+    <span class="p">}</span>
+
+    <span class="kd">fn</span> <span class="nf">set</span><span class="p">(</span><span class="n">minutes</span> <span class="p">:</span> <span class="kt">int32</span><span class="p">)</span> <span class="p">{</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+
+<span class="sd">/# The factory of a name on demand: it is given the instance key. #/</span>
+<span class="kd">fn</span> <span class="nf">new_timer</span><span class="p">(</span><span class="n">key</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Timer</span> <span class="p">{</span>
+    <span class="k">return</span> <span class="k">spawn</span><span class="o">&lt;</span><span class="n">Timer</span><span class="o">&gt;</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+<span class="p">}</span>
+
+<span class="kd">actor</span> <span class="kd">interface</span> <span class="n">DimmerApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">level</span><span class="p">(</span><span class="n">percent</span> <span class="p">:</span> <span class="kt">int32</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">int32</span>
+<span class="p">}</span>
+
+<span class="sd">/# A dimmer of the pool: stateless copies under one name. #/</span>
+<span class="kd">actor</span> <span class="kd">class</span> <span class="nc">Dimmer</span> <span class="k">extends</span> <span class="nc">kam</span><span class="p">.</span><span class="n">BusActor</span> <span class="kd">implements</span> <span class="n">DimmerApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">level</span><span class="p">(</span><span class="n">percent</span> <span class="p">:</span> <span class="kt">int32</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">int32</span> <span class="p">{</span>
+        <span class="k">return</span> <span class="n">percent</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+
+<span class="kd">fn</span> <span class="nf">new_dimmer</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Dimmer</span> <span class="p">{</span>
+    <span class="k">return</span> <span class="k">spawn</span><span class="o">&lt;</span><span class="n">Dimmer</span><span class="o">&gt;</span><span class="p">(</span><span class="p">)</span>
+<span class="p">}</span>
+
+<span class="kd">fn</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">int32</span> <span class="p">{</span>
+    <span class="kd">val</span> <span class="n">bus</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">Bus</span> <span class="o">=</span> <span class="n">kam</span><span class="p">.</span><span class="n">open</span><span class="p">(</span><span class="n">kam</span><span class="p">.</span><span class="n">Scope</span><span class="p">.</span><span class="n">PROCESS</span><span class="p">)</span>
+
+    <span class="c1">// A group: one instance per key, connected by the program.</span>
+    <span class="k">for</span> <span class="kd">var</span> <span class="n">room</span> <span class="k">in</span> <span class="p">[</span><span class="s">&quot;kitchen&quot;</span><span class="p">,</span> <span class="s">&quot;hall&quot;</span><span class="p">,</span> <span class="s">&quot;porch&quot;</span><span class="p">]</span> <span class="p">{</span>
+        <span class="n">_</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">connect</span><span class="o">&lt;</span><span class="n">LightApi</span><span class="o">&gt;</span><span class="p">(</span><span class="k">spawn</span><span class="o">&lt;</span><span class="n">Light</span><span class="o">&gt;</span><span class="p">(</span><span class="n">room</span><span class="p">)</span><span class="p">,</span> <span class="n">kam</span><span class="p">.</span><span class="n">url</span><span class="p">(</span><span class="s">&quot;house.light&quot;</span><span class="p">,</span> <span class="n">room</span><span class="p">)</span><span class="p">)</span>
+    <span class="p">}</span>
+    <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="s">&quot;{bus.count(&quot;kam:house.light&quot;)} lights&quot;</span><span class="p">)</span>
+    <span class="kd">var</span> <span class="n">page</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">instances</span><span class="o">&lt;</span><span class="n">LightApi</span><span class="o">&gt;</span><span class="p">(</span><span class="s">&quot;kam:house.light&quot;</span><span class="p">,</span> <span class="s">&quot;&quot;</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+    <span class="k">while</span> <span class="kc">true</span> <span class="p">{</span>
+        <span class="k">for</span> <span class="kd">var</span> <span class="n">light</span> <span class="k">in</span> <span class="n">page</span><span class="p">.</span><span class="n">items</span> <span class="p">{</span>
+            <span class="kd">val</span> <span class="n">room</span> <span class="p">:</span> <span class="kt">string</span> <span class="o">=</span> await <span class="n">light</span><span class="p">.</span><span class="n">room</span><span class="p">(</span><span class="p">)</span>
+            <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="s">&quot;  {room}&quot;</span><span class="p">)</span>
+        <span class="p">}</span>
+        <span class="k">if</span> <span class="n">page</span><span class="p">.</span><span class="n">next</span> <span class="o">==</span> <span class="s">&quot;&quot;</span> <span class="p">{</span>
+            <span class="k">break</span>
+        <span class="p">}</span>
+        <span class="n">page</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">instances</span><span class="o">&lt;</span><span class="n">LightApi</span><span class="o">&gt;</span><span class="p">(</span><span class="s">&quot;kam:house.light&quot;</span><span class="p">,</span> <span class="n">page</span><span class="p">.</span><span class="n">next</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+    <span class="p">}</span>
+    <span class="kd">val</span> <span class="n">hall</span> <span class="p">:</span> <span class="n">LightApi</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">lookup</span><span class="o">&lt;</span><span class="n">LightApi</span><span class="o">&gt;</span><span class="p">(</span><span class="n">kam</span><span class="p">.</span><span class="n">url</span><span class="p">(</span><span class="s">&quot;house.light&quot;</span><span class="p">,</span> <span class="s">&quot;hall&quot;</span><span class="p">)</span><span class="p">)</span>
+    <span class="kd">val</span> <span class="n">said</span> <span class="p">:</span> <span class="kt">string</span> <span class="o">=</span> await <span class="n">hall</span><span class="p">.</span><span class="n">switch</span><span class="p">(</span><span class="kc">true</span><span class="p">)</span>
+    <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="n">said</span><span class="p">)</span>
+
+    <span class="c1">// The verb goes with the kind: the exception says which to use.</span>
+    <span class="k">try</span> <span class="p">{</span>
+        <span class="n">_</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">lookup</span><span class="o">&lt;</span><span class="n">LightApi</span><span class="o">&gt;</span><span class="p">(</span><span class="s">&quot;kam:house.light&quot;</span><span class="p">)</span>
+    <span class="p">}</span> <span class="k">catch</span> <span class="p">(</span><span class="n">e</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">WrongKindException</span><span class="p">)</span> <span class="p">{</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="s">&quot;lookup of a {e.kind} without a key: {e.message}&quot;</span><span class="p">)</span>
+    <span class="p">}</span>
+    <span class="k">try</span> <span class="p">{</span>
+        <span class="n">_</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">lookup</span><span class="o">&lt;</span><span class="n">TimerApi</span><span class="o">&gt;</span><span class="p">(</span><span class="n">kam</span><span class="p">.</span><span class="n">url</span><span class="p">(</span><span class="s">&quot;house.timer&quot;</span><span class="p">,</span> <span class="s">&quot;oven&quot;</span><span class="p">)</span><span class="p">)</span>
+    <span class="p">}</span> <span class="k">catch</span> <span class="p">(</span><span class="n">e</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">WrongKindException</span><span class="p">)</span> <span class="p">{</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="s">&quot;lookup of an {e.kind} name: use {e.verb}&quot;</span><span class="p">)</span>
+    <span class="p">}</span>
+
+    <span class="c1">// On demand and actor pool: declared, described; no host makes their actors at tier 0.</span>
+    <span class="k">for</span> <span class="kd">var</span> <span class="n">url</span> <span class="k">in</span> <span class="p">[</span><span class="n">kam</span><span class="p">.</span><span class="n">url</span><span class="p">(</span><span class="s">&quot;house.timer&quot;</span><span class="p">,</span> <span class="s">&quot;oven&quot;</span><span class="p">)</span><span class="p">,</span> <span class="s">&quot;kam:house.dimmer&quot;</span><span class="p">]</span> <span class="p">{</span>
+        <span class="kd">val</span> <span class="n">info</span> <span class="p">:</span> <span class="kd">struct</span> <span class="nc">kam</span><span class="p">.</span><span class="n">NameInfo</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">describe</span><span class="p">(</span><span class="n">url</span><span class="p">)</span>
+        <span class="k">try</span> <span class="p">{</span>
+            <span class="n">_</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">resolve</span><span class="o">&lt;</span><span class="n">TimerApi</span><span class="o">&gt;</span><span class="p">(</span><span class="n">url</span><span class="p">)</span>
+        <span class="p">}</span> <span class="k">catch</span> <span class="p">(</span><span class="n">e</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">NoNodeException</span><span class="p">)</span> <span class="p">{</span>
+            <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="s">&quot;&#x27;{info.name}&#x27; is {info.kind}: {e.message}&quot;</span><span class="p">)</span>
+        <span class="p">}</span>
+    <span class="p">}</span>
+    <span class="k">return</span> <span class="mi">0</span>
+<span class="p">}</span>
+</code></pre>
+<p>It prints:</p>
+<!-- guide: output -->
+<pre><code class="language-text">3 lights
+  hall
+  kitchen
+  porch
+the light of the hall is on
+lookup of a group without a key: lookup does not apply to 'kam://process/default/house.light': the name 'house.light' is a group: give a key, or use instances
+lookup of an on-demand name: use get
+'house.timer' is on-demand: no host of this bus makes the actors of 'house.timer', a name on demand
+'house.dimmer' is actor-pool: no host of this bus makes the actors of 'house.dimmer', an actor pool
+</code></pre>
+<p>What to see in it:</p>
+<ul>
+<li><strong>The key is the identity of an instance</strong>: <code>kam.url(&quot;house.light&quot;, room)</code> builds the URL,
+escaping the key and putting it in the Unicode form NFC; a key is any text, not empty, of
+512 bytes at most. An URL written by hand with a key outside these rules is refused
+(<code>InvalidUrlException</code>). A single name has no key: a key
+on it, or a group without one, raises <code>WrongKindException</code>.</li>
+<li><strong>The constructor is yours</strong>: a <code>BusActor</code> your program connects is created by <code>spawn</code>,
+with the arguments its <code>init</code> takes (<code>spawn&lt;Light&gt;(room)</code>).</li>
+<li><strong><code>instances</code> gives pages</strong>, in the order of the keys: give <code>page.next</code> as <code>after</code> for the
+next page, until it is empty; the last argument is the size of a page (100 by default,
+1000 at most). <code>count</code> is the number of instances now: it may have changed when you read it.</li>
+<li><strong>Hold the page by <code>var page = ...</code></strong>: the build of Koloq this version is checked with
+refuses the type written out, <code>struct kam.Page&lt;LightApi&gt;</code>, with an error that says the
+type does not go in a place of the same type.</li>
+</ul>
+<h2 id="on-demand-and-actor-pool-actors-a-host-makes">On demand and actor pool: actors a host makes</h2>
+<p>These two kinds are for actors a host makes, not your program; <strong>at tier 0 there is no such
+host</strong>, so what follows says how they are declared and what they will do, and the end of
+the section what you get from them now.</p>
+<p>A name <strong>on demand</strong> designates an actor for every key: <code>kam:bakery.order/ada</code> is the order
+of the customer <code>ada</code>, whether or not anyone has called it yet. Nobody connects it: a host
+is to make it at its first message, by the function <code>factory</code> names, and the caller only
+does <code>get</code>.</p>
+<p>An <strong>actor pool</strong> is a set of stateless copies under one name, for work that any copy can
+do. It is held by a reference to the name, never to a copy (<code>get</code>, without a key); each
+call goes to one of the copies, in no particular order, and with no affinity to a caller or
+a key. Work that must go to one key goes to a name on demand or a group, whose actor may
+itself call the pool.</p>
+<p>The function <code>factory</code> names returns one actor of the class; a host calls it, so at tier 0
+it is compiled and declared but not called. For a name on demand it takes
+the instance key, <code>fn (key : string) -&gt; TheClass</code>, as <code>new_timer</code> above: the actor is made for that key.
+For an actor pool, whose copies have no key in an
+URL, it takes no argument, <code>fn () -&gt; TheClass</code>:</p>
+<!-- guide: excerpt examples/kitchen/src/lib.kq -->
+<pre><code class="language-koloq"><span class="sd">/# A baker of the pool. #/</span>
+<span class="k">export</span> <span class="kd">actor</span> <span class="kd">class</span> <span class="nc">Baker</span> <span class="k">extends</span> <span class="nc">kam</span><span class="p">.</span><span class="n">BusActor</span> <span class="kd">implements</span> <span class="n">BakerApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">knead</span><span class="p">(</span><span class="n">flour</span> <span class="p">:</span> <span class="kt">int32</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">string</span> <span class="p">{</span>
+        <span class="k">return</span> <span class="s">&quot;{flour} g of dough&quot;</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+
+<span class="sd">/# The factory the manifest names for the pool: one baker. #/</span>
+<span class="k">export</span> <span class="kd">fn</span> <span class="nf">new_baker</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Baker</span> <span class="p">{</span>
+    <span class="k">return</span> <span class="k">spawn</span><span class="o">&lt;</span><span class="n">Baker</span><span class="o">&gt;</span><span class="p">(</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre>
+<p><strong>At tier 0, no host makes these actors.</strong> A host is what makes and places actors, and the
+bus of a session has none: the names on demand and the actor pools are declared, the
+directory knows them and their kind (<code>describe</code>), and the verbs tell them apart
+(<code>WrongKindException</code>); but <code>get</code> raises <code>kam.NoNodeException</code>, which says that no host of
+the bus makes their actors. Declare them now, and they are served once your package runs
+where a host makes actors.</p>
+<h2 id="an-application-of-two-packages">An application of two packages</h2>
+<p>The examples <code>kitchen</code> and <code>bakery</code> of the repository are one application on the bus of the
+session, with three names: a single, an actor pool and a name on demand. <code>kitchen</code>, a
+library, publishes an oven, a single, and declares a pool of bakers:</p>
+<!-- guide: excerpt examples/kitchen/koloq.toml -->
+<pre><code class="language-toml"><span class="c1"># One oven for the whole session: a single.</span>
+<span class="nc">[[bus.actor]]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;kitchen.oven&quot;</span>
+<span class="nf">class</span> <span class="o">=</span> <span class="s">&quot;Oven&quot;</span>
+<span class="nf">kind</span> <span class="o">=</span> <span class="s">&quot;single&quot;</span>
+
+<span class="c1"># The bakers of the kitchen: an actor pool, declared. A host that makes actors (a node of a</span>
+<span class="c1"># cluster) creates them by `factory`; the bus of a session has none.</span>
+<span class="nc">[[bus.actor]]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;kitchen.baker&quot;</span>
+<span class="nf">class</span> <span class="o">=</span> <span class="s">&quot;Baker&quot;</span>
+<span class="nf">kind</span> <span class="o">=</span> <span class="s">&quot;actor-pool&quot;</span>
+<span class="nf">factory</span> <span class="o">=</span> <span class="s">&quot;new_baker&quot;</span>
+</code></pre>
+<p><code>bakery</code>, a library and a program, declares the orders on demand, one per customer. Its manifest is shown as you would write it in your package, with its dependencies <a href="../guide/02-first-actor.html#a-package-that-uses-kam">by git and tag</a>.</p>
+<!-- guide: excerpt examples/bakery/koloq.toml -->
+<pre><code class="language-toml"><span class="nc">[dependencies]</span>
+<span class="nf">kam</span> <span class="o">=</span> <span class="p">{</span> <span class="nf">git</span> <span class="o">=</span> <span class="s">&quot;https://github.com/koloq-lang/kam&quot;</span><span class="p">,</span> <span class="nf">tag</span> <span class="o">=</span> <span class="s">&quot;v0.1.0&quot;</span><span class="p">,</span> <span class="nf">subdir</span> <span class="o">=</span> <span class="s">&quot;kam&quot;</span> <span class="p">}</span>
+<span class="nf">kitchen</span> <span class="o">=</span> <span class="p">{</span> <span class="nf">git</span> <span class="o">=</span> <span class="s">&quot;https://github.com/koloq-lang/kam&quot;</span><span class="p">,</span> <span class="nf">tag</span> <span class="o">=</span> <span class="s">&quot;v0.1.0&quot;</span><span class="p">,</span> <span class="nf">subdir</span> <span class="o">=</span> <span class="s">&quot;examples/kitchen&quot;</span> <span class="p">}</span>
+<span class="c1"># ...</span>
+<span class="c1"># An order exists for the customer that gives its key (`kam:bakery.order/ada`), made on</span>
+<span class="c1"># demand by `factory` where a host makes actors.</span>
+<span class="nc">[[bus.actor]]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;bakery.order&quot;</span>
+<span class="nf">class</span> <span class="o">=</span> <span class="s">&quot;Order&quot;</span>
+<span class="nf">kind</span> <span class="o">=</span> <span class="s">&quot;on-demand&quot;</span>
+<span class="nf">factory</span> <span class="o">=</span> <span class="s">&quot;new_order&quot;</span>
+</code></pre>
+<p>Each package deploys its own manifest with its resources, and the bus reads the names of
+every package of the program: the program <code>bakery</code> publishes <code>kitchen.oven</code>, a name of the
+package <code>kitchen</code>, because its class is the class that package declares.</p>
+<!-- guide: excerpt examples/bakery/src/main.kq -->
+<pre><code class="language-koloq">        <span class="kd">val</span> <span class="n">bus</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">Bus</span> <span class="o">=</span> <span class="n">kam</span><span class="p">.</span><span class="n">open</span><span class="p">(</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">args</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="s">&quot;serve&quot;</span> <span class="p">{</span>
+            <span class="kd">val</span> <span class="n">oven</span> <span class="p">:</span> <span class="n">kitchen</span><span class="p">.</span><span class="n">Oven</span> <span class="o">=</span> <span class="k">spawn</span><span class="o">&lt;</span><span class="n">kitchen</span><span class="p">.</span><span class="n">Oven</span><span class="o">&gt;</span><span class="p">(</span><span class="p">)</span>
+            <span class="n">_</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">connect</span><span class="o">&lt;</span><span class="n">kitchen</span><span class="p">.</span><span class="n">OvenApi</span><span class="o">&gt;</span><span class="p">(</span><span class="n">oven</span><span class="p">,</span> <span class="s">&quot;kam:kitchen.oven&quot;</span><span class="p">)</span>
+            <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="s">&quot;the oven is on the bus {bus.name()}&quot;</span><span class="p">)</span>
+            <span class="c1">// The program has published a name: it serves until it is stopped.</span>
+            <span class="k">return</span> <span class="mi">0</span>
+        <span class="p">}</span>
+        <span class="kd">val</span> <span class="n">oven</span> <span class="p">:</span> <span class="n">kitchen</span><span class="p">.</span><span class="n">OvenApi</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">lookup</span><span class="o">&lt;</span><span class="n">kitchen</span><span class="p">.</span><span class="n">OvenApi</span><span class="o">&gt;</span><span class="p">(</span><span class="s">&quot;kam:kitchen.oven&quot;</span><span class="p">)</span>
+        <span class="kd">val</span> <span class="n">baked</span> <span class="p">:</span> <span class="kt">string</span> <span class="o">=</span> await <span class="n">oven</span><span class="p">.</span><span class="n">bake</span><span class="p">(</span><span class="n">args</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="p">)</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="n">baked</span><span class="p">)</span>
+</code></pre>
+<p>From the root of the repository:</p>
+<pre><code class="language-sh"><span class="nf">koloq</span> build
+<span class="nf">kqvm</span> <span class="nb">--host</span> <span class="nb">--node</span> oven   target/debug/bakery.kqx serve         <span class="c1"># publishes `kitchen.oven`</span>
+<span class="nf">kqvm</span> <span class="nb">--host</span> <span class="nb">--node</span> client target/debug/bakery.kqx order bread   <span class="c1"># bread baked for &lt;you&gt;</span>
+</code></pre>
+<nav class="pager" aria-label="Chapters"><a class="prev" href="02-first-actor.html">← 2. Your first actor on the bus</a><a class="next" href="04-caller-and-failures.html">4. The caller and the failures →</a></nav>
+</div>
+
+    </main>
+    <footer>
+      <div class="wrap">
+        <p>Copyright © 2026 Koloq contributors. MIT OR Apache-2.0. KAM 0.1.0 · <a href="https://github.com/koloq-lang/kam">Source on GitHub</a> · <a href="https://koloq.org/">Koloq</a></p>
+      </div>
+    </footer>
+    <script>
+      document.getElementById('theme').addEventListener('click', () => {
+        const root = document.documentElement;
+        const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        root.dataset.theme = dark ? 'light' : 'dark';
+        try { localStorage.setItem('theme', root.dataset.theme); } catch {}
+      });
+    </script>
+  </body>
+</html>

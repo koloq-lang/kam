@@ -1,0 +1,432 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Koloq contributors
+     SPDX-License-Identifier: MIT OR Apache-2.0
+     The frame of every page of the site of KAM (that of koloq.org, src/layouts/Page.astro).
+     site/build_site.kq replaces each @@NAME@@; ../ is the way back to the root of the
+     site from the page ("", "../"), so that the site works under any address. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>4. The caller and the failures — KAM</title>
+    <meta name="description" content="In the handling of a message, a BusActor reads who sent it with self.caller(), without an argument: the runtime establishes the caller, and nobody makes one up nor changes it." />
+    <link rel="canonical" href="https://koloq-lang.github.io/kam/guide/04-caller-and-failures.html" />
+    <link rel="icon" type="image/svg+xml" href="../assets/brand/koloq_mesh_favicon.svg" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <meta property="og:title" content="4. The caller and the failures — KAM" />
+    <meta property="og:description" content="In the handling of a message, a BusActor reads who sent it with self.caller(), without an argument: the runtime establishes the caller, and nobody makes one up nor changes it." />
+    <script>
+      try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="../index.html"><img src="../assets/brand/koloq_mesh_mark.svg" width="32" height="32" alt="" /><span class="word">koloq</span> <span class="kam">KAM</span></a>
+        <nav aria-label="Main">
+          <a href="../guide/index.html" aria-current="page">Guide</a>
+          <a href="../examples/index.html">Examples</a>
+          <a href="../api/kam/index.html">API</a>
+          <a href="../install.html">Install</a>
+          <a href="https://github.com/koloq-lang/kam">GitHub</a>
+          <a href="https://koloq.org/">Koloq</a>
+        </nav>
+        <button id="theme" type="button" aria-label="Switch between light and dark">◐</button>
+      </div>
+    </header>
+    <main id="content">
+<div class="wrap prose doc">
+<h1>4. The caller and the failures</h1>
+<h2 id="who-calls-caller">Who calls: <code>caller()</code></h2>
+<p>In the handling of a message, a <code>BusActor</code> reads who sent it with <code>self.caller()</code>, without
+an argument: the runtime establishes the caller, and nobody makes one up nor changes it. It
+is a <code>kam.Caller</code>, whose fields that do not apply are empty:</p>
+<table>
+<thead>
+<tr>
+<th>field</th>
+<th>what it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kind</code></td>
+<td><code>ACTOR</code>, <code>PROGRAM</code> (a main program, a tool, a test), <code>CLIENT</code>, <code>OPERATOR</code> or <code>RUNTIME</code> (a timer, a hook)</td>
+</tr>
+<tr>
+<td><code>principal</code></td>
+<td>whom the caller acts for: at tier 0, the user of the system</td>
+</tr>
+<tr>
+<td><code>namespace</code></td>
+<td>the namespace of the sender: <code>default</code> at tier 0</td>
+</tr>
+<tr>
+<td><code>actor</code></td>
+<td>the absolute URL of the actor that sends, when it has one</td>
+</tr>
+<tr>
+<td><code>package</code></td>
+<td>the package of the code that sends</td>
+</tr>
+<tr>
+<td><code>node</code></td>
+<td>the node the message leaves from</td>
+</tr>
+<tr>
+<td><code>application</code>, <code>signer</code>, <code>level</code>, <code>user</code>, <code>user_namespace</code></td>
+<td>what a cluster adds, from tier 1: empty at tier 0</td>
+</tr>
+</tbody>
+</table>
+<p><strong>On the bus of your session</strong>, the caller of a message that comes from another program is
+that program, <code>kind = PROGRAM</code>, acting for <strong>the user the system names</strong> for the process at
+the other end of the local socket. That is all tier 0 proves of it: its <code>package</code>, <code>node</code>
+and <code>actor</code> are empty. This is why the greeter of chapter 2 can say whose session it serves:</p>
+<!-- guide: excerpt examples/session/src/main.kq -->
+<pre><code class="language-koloq">        <span class="k">return</span> <span class="s">&quot;hello {name}, from the session of {self.caller().principal}&quot;</span>
+</code></pre>
+<p>The directory of the session is the user's alone, and a program of another account is
+refused: every caller you see on this bus is you. Without a file of roles (which this
+version does not read yet), every program of the session may call every name of it.</p>
+<p><strong>On the bus of a process</strong>, the caller is the actor of your program that sends, by its URL
+when it is connected, or <code>PROGRAM</code> for the main program. A program reads the caller it is
+for others with <code>bus.caller()</code>.</p>
+<p>Two more things a <code>BusActor</code> reads of the message it handles:</p>
+<ul>
+<li><code>self.message_id()</code>: the identifier of the call, 32 hexadecimal digits, the same for the
+whole handling and different for every message. It is the <strong>idempotency key</strong> of a
+handling that has an effect outside the actor (a payment, a mail): when a call may have
+been handled but its caller does not know (below), the caller sends it again, and the key
+lets the handling see it already did the work.</li>
+<li><code>self.trace_id()</code>: the identifier of the trace the message is part of, empty outside one.</li>
+</ul>
+<p>A class that overrides <code>onBeforeMessage</code> calls <code>super.onBeforeMessage(method)</code> first: in
+this version, it is there that the call identifier of a message is renewed.</p>
+<h2 id="an-example">An example</h2>
+<p>A desk answers questions and says who asked; a clerk, another actor of the program, asks the
+desk in its turn; and the desk refuses a question too long for it, for overload:</p>
+<pre><code class="language-toml"><span class="nc">[package]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;desk&quot;</span>
+<span class="nf">version</span> <span class="o">=</span> <span class="s">&quot;0.1.0&quot;</span>
+<span class="nf">targets</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;kqx&quot;</span><span class="p">]</span>
+
+<span class="nc">[dependencies]</span>
+<span class="nf">kam</span> <span class="o">=</span> <span class="p">{</span> <span class="nf">git</span> <span class="o">=</span> <span class="s">&quot;https://github.com/koloq-lang/kam&quot;</span><span class="p">,</span> <span class="nf">tag</span> <span class="o">=</span> <span class="s">&quot;v0.1.0&quot;</span><span class="p">,</span> <span class="nf">subdir</span> <span class="o">=</span> <span class="s">&quot;kam&quot;</span> <span class="p">}</span>
+
+<span class="nc">[resolution]</span>
+<span class="nf">allow_global_libs</span> <span class="o">=</span> <span class="kc">false</span>
+
+<span class="nc">[resources]</span>
+<span class="nf">dir</span> <span class="o">=</span> <span class="s">&quot;.&quot;</span>
+<span class="nf">include</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;/koloq.toml&quot;</span><span class="p">]</span>
+
+<span class="nc">[[bus.actor]]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;desk&quot;</span>
+<span class="nf">class</span> <span class="o">=</span> <span class="s">&quot;Desk&quot;</span>
+<span class="nf">kind</span> <span class="o">=</span> <span class="s">&quot;single&quot;</span>
+
+<span class="nc">[[bus.actor]]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;desk.clerk&quot;</span>
+<span class="nf">class</span> <span class="o">=</span> <span class="s">&quot;Clerk&quot;</span>
+<span class="nf">kind</span> <span class="o">=</span> <span class="s">&quot;group&quot;</span>
+</code></pre>
+<pre><code class="language-koloq"><span class="kn">program</span> <span class="n">desk</span>
+
+<span class="kn">import</span> <span class="n">io</span>
+<span class="kn">import</span> <span class="n">kam</span>
+
+<span class="kd">actor</span> <span class="kd">interface</span> <span class="n">DeskApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">ask</span><span class="p">(</span><span class="n">question</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">string</span>
+<span class="p">}</span>
+
+<span class="kd">actor</span> <span class="kd">interface</span> <span class="n">ClerkApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">forward</span><span class="p">(</span><span class="n">question</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">string</span>
+<span class="p">}</span>
+
+<span class="sd">/# The help desk: it says who asked, and refuses a question too long for it. #/</span>
+<span class="kd">actor</span> <span class="kd">class</span> <span class="nc">Desk</span> <span class="k">extends</span> <span class="nc">kam</span><span class="p">.</span><span class="n">BusActor</span> <span class="kd">implements</span> <span class="n">DeskApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">ask</span><span class="p">(</span><span class="n">question</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">string</span> <span class="p">{</span>
+        <span class="k">if</span> <span class="n">question</span><span class="p">.</span><span class="n">len</span><span class="p">(</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">20</span> <span class="p">{</span>
+            <span class="c1">// Refused before any effect: the caller may send it again after the delay.</span>
+            <span class="n">kam</span><span class="p">.</span><span class="n">overloaded</span><span class="p">(</span><span class="mi">500</span><span class="p">)</span>
+        <span class="p">}</span>
+        <span class="kd">val</span> <span class="n">who</span> <span class="p">:</span> <span class="kd">struct</span> <span class="nc">kam</span><span class="p">.</span><span class="n">Caller</span> <span class="o">=</span> <span class="bp">self</span><span class="p">.</span><span class="n">caller</span><span class="p">(</span><span class="p">)</span>
+        <span class="kd">var</span> <span class="n">asker</span> <span class="p">:</span> <span class="kt">string</span> <span class="o">=</span> <span class="s">&quot;{who.kind}&quot;</span>
+        <span class="k">if</span> <span class="n">who</span><span class="p">.</span><span class="kd">actor</span> <span class="o">!=</span> <span class="s">&quot;&quot;</span> <span class="p">{</span>
+            <span class="n">asker</span> <span class="o">=</span> <span class="s">&quot;{asker} {who.actor}&quot;</span>
+        <span class="p">}</span>
+        <span class="k">return</span> <span class="s">&quot;&#x27;{question}&#x27;, asked by {asker}&quot;</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+
+<span class="sd">/# A clerk: an actor of the program, which asks the desk in its turn. #/</span>
+<span class="kd">actor</span> <span class="kd">class</span> <span class="nc">Clerk</span> <span class="k">extends</span> <span class="nc">kam</span><span class="p">.</span><span class="n">BusActor</span> <span class="kd">implements</span> <span class="n">ClerkApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">forward</span><span class="p">(</span><span class="n">question</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">string</span> <span class="p">{</span>
+        <span class="kd">val</span> <span class="n">desk</span> <span class="p">:</span> <span class="n">DeskApi</span> <span class="o">=</span> <span class="bp">self</span><span class="p">.</span><span class="n">bus</span><span class="p">(</span><span class="p">)</span><span class="p">.</span><span class="n">lookup</span><span class="o">&lt;</span><span class="n">DeskApi</span><span class="o">&gt;</span><span class="p">(</span><span class="s">&quot;kam:desk&quot;</span><span class="p">)</span>
+        <span class="kd">val</span> <span class="n">answer</span> <span class="p">:</span> <span class="kt">string</span> <span class="o">=</span> await <span class="n">desk</span><span class="p">.</span><span class="n">ask</span><span class="p">(</span><span class="n">question</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">answer</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+
+<span class="kd">fn</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">int32</span> <span class="p">{</span>
+    <span class="kd">val</span> <span class="n">bus</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">Bus</span> <span class="o">=</span> <span class="n">kam</span><span class="p">.</span><span class="n">open</span><span class="p">(</span><span class="n">kam</span><span class="p">.</span><span class="n">Scope</span><span class="p">.</span><span class="n">PROCESS</span><span class="p">)</span>
+    <span class="n">_</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">connect</span><span class="o">&lt;</span><span class="n">DeskApi</span><span class="o">&gt;</span><span class="p">(</span><span class="k">spawn</span><span class="o">&lt;</span><span class="n">Desk</span><span class="o">&gt;</span><span class="p">(</span><span class="p">)</span><span class="p">,</span> <span class="s">&quot;kam:desk&quot;</span><span class="p">)</span>
+    <span class="n">_</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">connect</span><span class="o">&lt;</span><span class="n">ClerkApi</span><span class="o">&gt;</span><span class="p">(</span><span class="k">spawn</span><span class="o">&lt;</span><span class="n">Clerk</span><span class="o">&gt;</span><span class="p">(</span><span class="p">)</span><span class="p">,</span> <span class="n">kam</span><span class="p">.</span><span class="n">url</span><span class="p">(</span><span class="s">&quot;desk.clerk&quot;</span><span class="p">,</span> <span class="s">&quot;ann&quot;</span><span class="p">)</span><span class="p">)</span>
+
+    <span class="c1">// The main program asks: its caller is a program.</span>
+    <span class="kd">val</span> <span class="n">desk</span> <span class="p">:</span> <span class="n">DeskApi</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">lookup</span><span class="o">&lt;</span><span class="n">DeskApi</span><span class="o">&gt;</span><span class="p">(</span><span class="s">&quot;kam:desk&quot;</span><span class="p">)</span>
+    <span class="kd">val</span> <span class="n">direct</span> <span class="p">:</span> <span class="kt">string</span> <span class="o">=</span> await <span class="n">desk</span><span class="p">.</span><span class="n">ask</span><span class="p">(</span><span class="s">&quot;where?&quot;</span><span class="p">)</span> within <span class="mi">2000</span>
+    <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="n">direct</span><span class="p">)</span>
+
+    <span class="c1">// An actor asks: its caller is that actor, by its URL.</span>
+    <span class="kd">val</span> <span class="n">clerk</span> <span class="p">:</span> <span class="n">ClerkApi</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">lookup</span><span class="o">&lt;</span><span class="n">ClerkApi</span><span class="o">&gt;</span><span class="p">(</span><span class="n">kam</span><span class="p">.</span><span class="n">url</span><span class="p">(</span><span class="s">&quot;desk.clerk&quot;</span><span class="p">,</span> <span class="s">&quot;ann&quot;</span><span class="p">)</span><span class="p">)</span>
+    <span class="kd">val</span> <span class="n">forwarded</span> <span class="p">:</span> <span class="kt">string</span> <span class="o">=</span> await <span class="n">clerk</span><span class="p">.</span><span class="n">forward</span><span class="p">(</span><span class="s">&quot;when?&quot;</span><span class="p">)</span>
+    <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="n">forwarded</span><span class="p">)</span>
+
+    <span class="c1">// A refusal for overload: nothing was handled, and the exception says when to try again.</span>
+    <span class="k">try</span> <span class="p">{</span>
+        <span class="n">_</span> <span class="o">=</span> await <span class="n">desk</span><span class="p">.</span><span class="n">ask</span><span class="p">(</span><span class="s">&quot;why is the sky blue?!&quot;</span><span class="p">)</span>
+    <span class="p">}</span> <span class="k">catch</span> <span class="p">(</span><span class="n">e</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">ServiceDegradedException</span><span class="p">)</span> <span class="p">{</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="s">&quot;refused, {e.reason}: try again in {e.retry_after_ms} ms&quot;</span><span class="p">)</span>
+    <span class="p">}</span>
+
+    <span class="c1">// An identity nobody holds: the exception names it.</span>
+    <span class="k">try</span> <span class="p">{</span>
+        <span class="n">_</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">lookup</span><span class="o">&lt;</span><span class="n">ClerkApi</span><span class="o">&gt;</span><span class="p">(</span><span class="n">kam</span><span class="p">.</span><span class="n">url</span><span class="p">(</span><span class="s">&quot;desk.clerk&quot;</span><span class="p">,</span> <span class="s">&quot;bob&quot;</span><span class="p">)</span><span class="p">)</span>
+    <span class="p">}</span> <span class="k">catch</span> <span class="p">(</span><span class="n">e</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">UnknownIdentityException</span><span class="p">)</span> <span class="p">{</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="s">&quot;no clerk: {e.target}&quot;</span><span class="p">)</span>
+    <span class="p">}</span>
+    <span class="k">return</span> <span class="mi">0</span>
+<span class="p">}</span>
+</code></pre>
+<p>It prints:</p>
+<!-- guide: output -->
+<pre><code class="language-text">'where?', asked by PROGRAM
+'when?', asked by ACTOR kam://process/default/desk.clerk/ann
+refused, OVERLOADED: try again in 500 ms
+no clerk: kam://process/default/desk.clerk/bob
+</code></pre>
+<p><code>within 2000</code> bounds the wait of a call to two seconds, seen from the caller: past it, the
+caller gets <code>ActorTimeoutException</code>, and the handling may still take place.</p>
+<h2 id="the-exceptions">The exceptions</h2>
+<p>Every failure is told to the caller by an exception of a named class, and the class says
+whether the handling may have taken place. They all derive from Koloq's <code>ActorException</code>:
+a <code>catch (e : ActorException)</code> written for a program without KAM catches them. Those of
+<code>kam</code> derive from <code>root.RemoteActorException</code> (all but <code>kam.UnreachableException</code> and
+<code>kam.ReplyTooLargeException</code>, below), whose <code>target</code> is the URL of what failed, and <code>detail</code>
+what the mesh adds.</p>
+<h3 id="the-exceptions-of-the-bus">The exceptions of the bus</h3>
+<p>The verbs of the bus raise them at once: nothing was sent.</p>
+<table>
+<thead>
+<tr>
+<th>exception</th>
+<th>when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kam.BusUnavailableException</code></td>
+<td>the bus cannot be joined: the program is not a node, the agent cannot be started, a manifest is refused, the scope is the cluster's</td>
+</tr>
+<tr>
+<td><code>kam.UnknownNameException</code></td>
+<td>no package of the bus declares the name</td>
+</tr>
+<tr>
+<td><code>kam.UnknownIdentityException</code></td>
+<td>the name is declared, and nobody holds this identity: a single name nobody publishes, a key of a group nobody connected</td>
+</tr>
+<tr>
+<td><code>kam.WrongKindException</code></td>
+<td>the verb does not apply to the kind of the name; <code>kind</code> and <code>verb</code> say which applies (chapter 3)</td>
+</tr>
+<tr>
+<td><code>kam.NoNodeException</code></td>
+<td>no node can carry the actor: at tier 0, a name on demand or an actor pool (chapter 3)</td>
+</tr>
+<tr>
+<td><code>kam.NameMismatchException</code></td>
+<td><code>connect</code> under a name that is not the one the manifest declares for the class, or for a class no manifest declares</td>
+</tr>
+<tr>
+<td><code>kam.IdentityTakenException</code></td>
+<td><code>connect</code> to an identity another actor holds, in your program or in another one of the session</td>
+</tr>
+<tr>
+<td><code>kam.AlreadyConnectedException</code></td>
+<td><code>connect</code> of an actor already connected to this bus</td>
+</tr>
+<tr>
+<td><code>kam.ContractNotImplementedException</code></td>
+<td>the class of the actor does not implement the contract asked</td>
+</tr>
+<tr>
+<td><code>kam.InvalidUrlException</code></td>
+<td>the URL is ill-formed: a name, a namespace or a key outside the grammar</td>
+</tr>
+<tr>
+<td><code>kam.OtherBusException</code></td>
+<td>the URL names another bus</td>
+</tr>
+<tr>
+<td><code>kam.RefusedException</code></td>
+<td><code>connect</code> in another namespace</td>
+</tr>
+</tbody>
+</table>
+<h3 id="the-exceptions-of-a-call">The exceptions of a call</h3>
+<p>An <code>await</code> on an actor of another program may fail where a local call cannot. Whether the
+handling may have taken place decides what you can do: send the call again when nothing
+was handled; when it may have been, send it again only if the handling is idempotent
+(<code>message_id</code>).</p>
+<table>
+<thead>
+<tr>
+<th>exception</th>
+<th>what happened</th>
+<th>handled?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>the exception the handling raised</td>
+<td>the handling failed; <code>RemoteFailureException</code> when your program does not know its class</td>
+<td>yes</td>
+</tr>
+<tr>
+<td><code>ActorTimeoutException</code></td>
+<td>no answer within the delay (<code>within</code>)</td>
+<td>maybe</td>
+</tr>
+<tr>
+<td><code>kam.ServiceDegradedException</code></td>
+<td>the call is not served; its <code>reason</code> says why, its <code>retry_after_ms</code> when to try again</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>ActorStoppedException</code></td>
+<td>the actor stopped or failed</td>
+<td>maybe</td>
+</tr>
+<tr>
+<td><code>root.UnknownMessageException</code></td>
+<td>the actor does not have this method: in this version the contract of an actor of another program is checked here, at the first call</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>root.ActorUnreachableException</code></td>
+<td>the program of the actor ended, or its link fell</td>
+<td>maybe</td>
+</tr>
+<tr>
+<td><code>kam.UnreachableException</code></td>
+<td>the same, as tier 0 tells it, with <code>handled</code> (<code>NO</code>, <code>MAYBE</code>, <code>YES</code>): it derives from <code>root.ActorUnreachableException</code></td>
+<td>as <code>handled</code> says</td>
+</tr>
+<tr>
+<td><code>kam.ReplyTooLargeException</code></td>
+<td>the reply is over the bound of a message, which <code>size</code> and <code>limit</code> give in bytes: it derives from <code>root.MessageTooLargeException</code></td>
+<td>yes</td>
+</tr>
+</tbody>
+</table>
+<p>In this version a call to a program that ended raises <code>root.ActorUnreachableException</code>
+itself, not yet <code>kam.UnreachableException</code>: catch the first, and your code catches both.</p>
+<h2 id="degradedreason-and-the-refusal-for-overload"><code>DegradedReason</code> and the refusal for overload</h2>
+<p><code>ServiceDegradedException</code> says the call was <strong>not handled</strong>, and why, by its <code>reason</code>, a
+<code>kam.DegradedReason</code>. At tier 0 there is one reason you meet: <strong><code>OVERLOADED</code></strong>, which an
+actor raises itself. An actor that cannot take a message now calls <code>kam.overloaded(ms)</code>,
+in its handling or in its <code>onBeforeMessage</code>, before it has done anything: the caller gets
+<code>ServiceDegradedException</code>, reason <code>OVERLOADED</code>, with the delay to wait before trying again
+(one second when the actor gives 0). Since nothing was done, sending the call again after
+the delay is always safe.</p>
+<p>A refusal nobody waits for -- of a message sent without <code>await</code> -- is, in this version, a
+failure of the actor, which its supervision judges.</p>
+<p>The other reasons are those of a cluster, from tier 1: the call met a node that drains, a
+recovery, an open breaker, a full queue:</p>
+<table>
+<thead>
+<tr>
+<th>reason</th>
+<th>why the call is not served</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ACTIVATION_WAIT</code></td>
+<td>too many activations wait on the node</td>
+</tr>
+<tr>
+<td><code>NODE_QUEUE_FULL</code></td>
+<td>the queue of the node is full</td>
+</tr>
+<tr>
+<td><code>RECOVERY</code></td>
+<td>a recovery is under way</td>
+</tr>
+<tr>
+<td><code>SURVIVAL_MODE</code>, <code>PANIC_MODE</code></td>
+<td>the cluster is in survival mode, in panic mode</td>
+</tr>
+<tr>
+<td><code>STORAGE_UNAVAILABLE</code></td>
+<td>the storage does not answer</td>
+</tr>
+<tr>
+<td><code>STOPPED_AFTER_FAILURES</code></td>
+<td>the actor was stopped after repeated failures</td>
+</tr>
+<tr>
+<td><code>METHOD_BREAKER</code>, <code>PROVIDER_BREAKER</code></td>
+<td>a breaker is open: the method's or the caller's, a provider's</td>
+</tr>
+<tr>
+<td><code>UPGRADE_FAILED</code></td>
+<td>the upgrade of the actor failed: it is set aside</td>
+</tr>
+<tr>
+<td><code>DATASET_WITHDRAWN</code>, <code>PATH_WITHDRAWN</code></td>
+<td>the dataset, the path was withdrawn</td>
+</tr>
+<tr>
+<td><code>CALLS_MEMORY_FULL</code></td>
+<td>the memory of the calls the receiver handled is full</td>
+</tr>
+<tr>
+<td><code>DRAINING</code></td>
+<td>the node of the actor drains and takes no new call</td>
+</tr>
+<tr>
+<td><code>OVERLOADED</code></td>
+<td>the name or the actor refuses for overload, before any effect</td>
+</tr>
+<tr>
+<td><code>UNPREPARED</code></td>
+<td>the instance key was not prepared, and its preparation refuses</td>
+</tr>
+</tbody>
+</table>
+<p>Write your code for all of them at once: catch <code>ServiceDegradedException</code>, wait
+<code>retry_after_ms</code>, try again; look at <code>reason</code> to log it, not to decide.</p>
+<nav class="pager" aria-label="Chapters"><a class="prev" href="03-kinds-of-names.html">← 3. Kinds of names</a><a class="next" href="05-kamagent.html">5. The agent, kamagent →</a></nav>
+</div>
+
+    </main>
+    <footer>
+      <div class="wrap">
+        <p>Copyright © 2026 Koloq contributors. MIT OR Apache-2.0. KAM 0.1.0 · <a href="https://github.com/koloq-lang/kam">Source on GitHub</a> · <a href="https://koloq.org/">Koloq</a></p>
+      </div>
+    </footer>
+    <script>
+      document.getElementById('theme').addEventListener('click', () => {
+        const root = document.documentElement;
+        const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        root.dataset.theme = dark ? 'light' : 'dark';
+        try { localStorage.setItem('theme', root.dataset.theme); } catch {}
+      });
+    </script>
+  </body>
+</html>

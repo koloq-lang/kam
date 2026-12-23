@@ -1,0 +1,228 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Koloq contributors
+     SPDX-License-Identifier: MIT OR Apache-2.0
+     The frame of every page of the site of KAM (that of koloq.org, src/layouts/Page.astro).
+     site/build_site.kq replaces each @@NAME@@; ../ is the way back to the root of the
+     site from the page ("", "../"), so that the site works under any address. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>7. Measures, health and the journal — KAM</title>
+    <meta name="description" content="KAM does not invent formats of its own to tell how your actors do: its measures are those of Koloq's module metrics, its health that of metrics.health, and what your actors write goes through Koloq's module log." />
+    <link rel="canonical" href="https://koloq-lang.github.io/kam/guide/07-observing.html" />
+    <link rel="icon" type="image/svg+xml" href="../assets/brand/koloq_mesh_favicon.svg" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <meta property="og:title" content="7. Measures, health and the journal — KAM" />
+    <meta property="og:description" content="KAM does not invent formats of its own to tell how your actors do: its measures are those of Koloq's module metrics, its health that of metrics.health, and what your actors write goes through Koloq's module log." />
+    <script>
+      try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="../index.html"><img src="../assets/brand/koloq_mesh_mark.svg" width="32" height="32" alt="" /><span class="word">koloq</span> <span class="kam">KAM</span></a>
+        <nav aria-label="Main">
+          <a href="../guide/index.html" aria-current="page">Guide</a>
+          <a href="../examples/index.html">Examples</a>
+          <a href="../api/kam/index.html">API</a>
+          <a href="../install.html">Install</a>
+          <a href="https://github.com/koloq-lang/kam">GitHub</a>
+          <a href="https://koloq.org/">Koloq</a>
+        </nav>
+        <button id="theme" type="button" aria-label="Switch between light and dark">◐</button>
+      </div>
+    </header>
+    <main id="content">
+<div class="wrap prose doc">
+<h1>7. Measures, health and the journal</h1>
+<p>KAM does not invent formats of its own to tell how your actors do: its measures are those of
+Koloq's module <code>metrics</code>, its health that of <code>metrics.health</code>, and what your actors write
+goes through Koloq's module <code>log</code>. This chapter says what tier 0 gives, and then what this
+version of KAM gives today.</p>
+<h2 id="the-measures">The measures</h2>
+<p><em>Not served by this version yet: see the end of the chapter.</em></p>
+<p>At tier 0, the runtime measures every actor on the bus, <strong>without a line of your code</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>measure</th>
+<th>kind</th>
+<th>labels</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kam_messages_total</code></td>
+<td>counter</td>
+<td><code>name</code>, <code>interface</code>, <code>message</code>, <code>outcome</code> (<code>ok</code>, <code>exception</code>, <code>refused</code>, <code>degraded</code>, <code>timeout</code>)</td>
+</tr>
+<tr>
+<td><code>kam_message_duration_seconds</code></td>
+<td>histogram</td>
+<td><code>name</code>, <code>interface</code>, <code>message</code></td>
+</tr>
+<tr>
+<td><code>kam_rejections_total</code></td>
+<td>counter</td>
+<td><code>name</code>, <code>reason</code> (such as <code>OVERLOADED</code>)</td>
+</tr>
+<tr>
+<td><code>kam_calls_total</code>, <code>kam_call_duration_seconds</code></td>
+<td>counter, histogram</td>
+<td><code>target</code>, <code>outcome</code>: the calls, seen from the caller</td>
+</tr>
+<tr>
+<td><code>kam_call_retries_total</code></td>
+<td>counter</td>
+<td><code>target</code>, <code>reason</code></td>
+</tr>
+<tr>
+<td><code>kam_actors_active</code>, <code>kam_restarts_total</code>, <code>kam_watchdog_stops_total</code></td>
+<td>gauge, counters</td>
+<td><code>name</code></td>
+</tr>
+<tr>
+<td><code>kam_actor_pool</code>, <code>kam_actor_pool_queue</code></td>
+<td>gauges</td>
+<td><code>name</code> (and <code>state</code>, <code>busy</code> or <code>idle</code>): the copies of an actor pool, and the calls waiting for one</td>
+</tr>
+<tr>
+<td><code>kam_node_ready</code>, <code>kam_node_draining</code></td>
+<td>gauges, 0 or 1</td>
+<td>–</td>
+</tr>
+<tr>
+<td><code>koloq_vm_*</code></td>
+<td></td>
+<td>the virtual machine, as <code>metrics.register_vm()</code> gives it</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>The format is Prometheus text</strong> (0.0.4), that of <code>metrics.text()</code>: names in lowercase
+and <code>_</code>, the unit in the name (<code>_seconds</code>, <code>_bytes</code>), <code>_total</code> for a counter; the
+durations of the runtime are in seconds.</li>
+<li><strong>The labels</strong> are <code>namespace</code>, <code>package</code>, <code>version</code>, <code>node</code>, and, by the measure, the
+published <code>name</code>, the <code>interface</code>, the <code>message</code>, the <code>target</code> called, the <code>reason</code> (the
+name of a <code>DegradedReason</code>), the <code>exception</code> (its class). <strong>Never the key of an actor,
+nor a caller</strong>: a measure has a bounded number of series.</li>
+<li><strong>The prefix <code>kam_</code> is the runtime's.</strong> Your program may use <code>metrics</code> directly, for
+measures of its own: the runtime of its node reads <code>metrics.text()</code> and exports it with
+the labels above added; a name of yours that starts with <code>kam_</code> is dropped, and counted.</li>
+<li><strong>A measure never blocks a message</strong>: the values live in the virtual machine, outside the
+heaps of the actors.</li>
+</ul>
+<h2 id="health-livez-and-readyz">Health: <code>/livez</code> and <code>/readyz</code></h2>
+<p><em>Not served by this version yet.</em></p>
+<p>The health of a program is that of <code>metrics.health</code>: it is <strong>alive</strong> until it says
+<code>set_live(false)</code>, and <strong>ready</strong> when <code>metrics.health.is_ready()</code> is true, every component it
+declared being ready.</p>
+<p>At tier 0, <strong>the agent of the session serves the collection point</strong> on the local interface,
+at the address <code>[telemetry] listen</code> of its file:</p>
+<table>
+<thead>
+<tr>
+<th>path</th>
+<th>what it answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /metrics</code></td>
+<td>the measures above, of the programs of the session</td>
+</tr>
+<tr>
+<td><code>GET /livez</code></td>
+<td><code>200</code> while alive; <code>503</code> and the reason after</td>
+</tr>
+<tr>
+<td><code>GET /readyz</code></td>
+<td><code>200</code> when ready; <code>503</code> and what is not ready; the health of each node is <code>kam_node_ready</code></td>
+</tr>
+</tbody>
+</table>
+<p>as <code>metrics.health.mount</code> serves them for a program alone.</p>
+<h2 id="the-journal">The journal</h2>
+<p><em>No journal service in this version yet: what your actors write goes where Koloq's <code>log</code>
+sends it (see the end of the chapter).</em></p>
+<p>The journal keeps what happened, in three families: what the runtime sees (a program that
+joins or leaves, an actor restarted), what your actors write, and the audit (who did what,
+allowed or refused). At tier 0:</p>
+<ul>
+<li><strong>Writing is always allowed</strong>, and is a plain send: the actor does not wait for it, and it
+does not count in the duration of its message.</li>
+<li><strong>Your actors write with Koloq's <code>log</code>.</strong> By default, what they write is kept from the
+level <code>warn</code> up; handling a message writes no line, it only moves the counters above. A
+finer level is turned on for a time, then goes back by itself.</li>
+<li><strong>The runtime adds what the actor does not write</strong>: the time, the node, the namespace,
+the package and its version, the URL of the actor, the caller of the message, the trace
+identifier and the call identifier. An actor cannot pass for another in the journal, and
+an entry is tied to its call by the call identifier.</li>
+<li><strong>A secret or a token is never written</strong> by the runtime, the agent nor the services. What
+your actor writes itself is not checked: do not write a secret.</li>
+</ul>
+<p>An actor that writes what went wrong, with the call it belongs to. Koloq's <code>log</code> gives the
+fields:</p>
+<pre><code class="language-koloq"><span class="kn">module</span> <span class="n">till</span>
+
+<span class="kn">import</span> <span class="n">log</span>
+<span class="kn">import</span> <span class="n">kam</span>
+
+<span class="kd">actor</span> <span class="kd">interface</span> <span class="n">TillApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">pay</span><span class="p">(</span><span class="n">cents</span> <span class="p">:</span> <span class="kt">int64</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">bool</span>
+<span class="p">}</span>
+
+<span class="sd">/# A till: it refuses a payment that is not one, and says so in the journal. #/</span>
+<span class="kd">actor</span> <span class="kd">class</span> <span class="nc">Till</span> <span class="k">extends</span> <span class="nc">kam</span><span class="p">.</span><span class="n">BusActor</span> <span class="kd">implements</span> <span class="n">TillApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">pay</span><span class="p">(</span><span class="n">cents</span> <span class="p">:</span> <span class="kt">int64</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">bool</span> <span class="p">{</span>
+        <span class="k">if</span> <span class="n">cents</span> <span class="o">&lt;=</span> <span class="mi">0</span> <span class="p">{</span>
+            <span class="kd">val</span> <span class="n">entry</span> <span class="p">:</span> <span class="n">log</span><span class="p">.</span><span class="n">Logger</span> <span class="o">=</span> <span class="n">log</span><span class="p">.</span><span class="n">root</span><span class="p">(</span><span class="p">)</span><span class="p">.</span><span class="n">with_field</span><span class="p">(</span><span class="s">&quot;call&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="p">.</span><span class="n">message_id</span><span class="p">(</span><span class="p">)</span><span class="p">)</span>
+            <span class="n">entry</span><span class="p">.</span><span class="n">warn</span><span class="p">(</span><span class="s">&quot;refused a payment of {cents} cents&quot;</span><span class="p">)</span>
+            <span class="k">return</span> <span class="kc">false</span>
+        <span class="p">}</span>
+        <span class="k">return</span> <span class="kc">true</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+</code></pre>
+<h2 id="what-this-version-gives-today">What this version gives today</h2>
+<p>This version of KAM is tier 0 under way, and <strong>none of the above is served yet</strong>:</p>
+<ul>
+<li>the runtime publishes no <code>kam_*</code> measure, and the agent of the session serves no
+<code>/metrics</code>, <code>/livez</code> nor <code>/readyz</code>: its file refuses a table <code>[telemetry]</code>, by its name;</li>
+<li>the build of Koloq this version is checked with has no module <code>metrics</code> yet: a program of
+yours cannot publish measures of its own through it with that build;</li>
+<li>there is no journal service: what your actors write with <code>log</code> goes where Koloq's <code>log</code>
+sends it, a line on the standard error for <code>WARN</code> and above
+(<code>&lt;milliseconds&gt; WARN call=... refused a payment of 0 cents</code>), without what the runtime
+will add. Write it already as the example does, with the call identifier as a field: the
+line ties to its call today, and the journal will keep it.</li>
+</ul>
+<p>What you can observe today:</p>
+<ul>
+<li><code>kam-bench local</code> and its report: the durations of each scenario, its checks, and the
+measures of the pass, in <code>report.json</code> (chapter 6);</li>
+<li>the agent itself, started by hand to watch its output (chapter 5), and the directory of
+the session, whose sockets say which programs are in it.</li>
+</ul>
+<nav class="pager" aria-label="Chapters"><a class="prev" href="06-testing.html">← 6. Testing</a></nav>
+</div>
+
+    </main>
+    <footer>
+      <div class="wrap">
+        <p>Copyright © 2026 Koloq contributors. MIT OR Apache-2.0. KAM 0.1.0 · <a href="https://github.com/koloq-lang/kam">Source on GitHub</a> · <a href="https://koloq.org/">Koloq</a></p>
+      </div>
+    </footer>
+    <script>
+      document.getElementById('theme').addEventListener('click', () => {
+        const root = document.documentElement;
+        const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        root.dataset.theme = dark ? 'light' : 'dark';
+        try { localStorage.setItem('theme', root.dataset.theme); } catch {}
+      });
+    </script>
+  </body>
+</html>

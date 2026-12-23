@@ -1,0 +1,201 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Koloq contributors
+     SPDX-License-Identifier: MIT OR Apache-2.0
+     The frame of every page of the site of KAM (that of koloq.org, src/layouts/Page.astro).
+     site/build_site.kq replaces each @@NAME@@; ../ is the way back to the root of the
+     site from the page ("", "../"), so that the site works under any address. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>1. KAM and tier 0 — KAM</title>
+    <meta name="description" content="In a Koloq program, actors find each other by the references spawn gives, and call each other with await." />
+    <link rel="canonical" href="https://koloq-lang.github.io/kam/guide/01-kam-and-tier-0.html" />
+    <link rel="icon" type="image/svg+xml" href="../assets/brand/koloq_mesh_favicon.svg" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <meta property="og:title" content="1. KAM and tier 0 — KAM" />
+    <meta property="og:description" content="In a Koloq program, actors find each other by the references spawn gives, and call each other with await." />
+    <script>
+      try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="../index.html"><img src="../assets/brand/koloq_mesh_mark.svg" width="32" height="32" alt="" /><span class="word">koloq</span> <span class="kam">KAM</span></a>
+        <nav aria-label="Main">
+          <a href="../guide/index.html" aria-current="page">Guide</a>
+          <a href="../examples/index.html">Examples</a>
+          <a href="../api/kam/index.html">API</a>
+          <a href="../install.html">Install</a>
+          <a href="https://github.com/koloq-lang/kam">GitHub</a>
+          <a href="https://koloq.org/">Koloq</a>
+        </nav>
+        <button id="theme" type="button" aria-label="Switch between light and dark">◐</button>
+      </div>
+    </header>
+    <main id="content">
+<div class="wrap prose doc">
+<h1>1. KAM and tier 0</h1>
+<h2 id="what-kam-is">What KAM is</h2>
+<p>In a Koloq program, actors find each other by the references <code>spawn</code> gives, and call each
+other with <code>await</code>. The Koloq Actor Mesh, KAM, lets the actors of <strong>several programs, and
+later of several machines</strong>, find, call and supervise one another the same way: an actor
+calls an actor of another program through an <code>actor interface</code>, with <code>await</code>, as if it were
+in its own program.</p>
+<p>What makes this possible is the <strong>bus</strong>: a directory of published names, and the links
+between the programs that publish and call them. A program opens a bus, puts some of its
+actors on it under names, and reaches the actors other programs put there.</p>
+<p>KAM is a library, <code>kam</code>, and a few programs:</p>
+<table>
+<thead>
+<tr>
+<th>part</th>
+<th>what it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kam</code></td>
+<td>the library: <code>import kam</code>; and the bench of tier 0, <code>import kam.testing</code></td>
+</tr>
+<tr>
+<td><code>kamagent</code></td>
+<td>the agent: one per user's session at tier 0, holding the directory of its bus</td>
+</tr>
+<tr>
+<td><code>kam-bench</code></td>
+<td>the benches: <code>kam-bench local</code> plays the scenarios of tier 0 on your machine</td>
+</tr>
+</tbody>
+</table>
+<h2 id="three-kinds-of-actor">Three kinds of actor</h2>
+<p>The base class of an actor class says what KAM may do with it:</p>
+<table>
+<thead>
+<tr>
+<th>base class</th>
+<th>what it is</th>
+<th>tier</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Actor</code></td>
+<td>an actor of Koloq: KAM changes nothing for it</td>
+<td>–</td>
+</tr>
+<tr>
+<td><code>kam.BusActor</code></td>
+<td>an actor other programs can reach: it is published under a name, and called through its contracts, the <code>actor interface</code>s it implements</td>
+<td>0</td>
+</tr>
+<tr>
+<td><code>kam.Nomad</code></td>
+<td>an actor KAM may put to sleep, move to another machine and bring back</td>
+<td>2</td>
+</tr>
+</tbody>
+</table>
+<p>A <code>BusActor</code> is ordinary Koloq: it may hold files, sockets, native resources. You publish
+it, and nothing else in its code changes.</p>
+<h2 id="the-tiers">The tiers</h2>
+<p>KAM comes in four tiers. Each one is usable alone and contains the ones before it:</p>
+<table>
+<thead>
+<tr>
+<th>tier</th>
+<th>what it gives</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>0</strong></td>
+<td><strong>the bus on one machine</strong>: Koloq programs of one user that talk to each other without a cluster</td>
+</tr>
+<tr>
+<td>1</td>
+<td>the distributed application on several machines: the cluster, fixed placement, the directory, security</td>
+</tr>
+<tr>
+<td>2</td>
+<td>the durable nomad: the KAM package, the services, the image of an actor, its recovery after a failure</td>
+</tr>
+<tr>
+<td>3</td>
+<td>the capture of an actor on an <code>await</code>, and its migration while it runs</td>
+</tr>
+</tbody>
+</table>
+<p>A version of KAM refuses what its tier does not do, with an error that says so, with one
+exception: a few keys of the manifest that belong to later tiers (<code>handover</code>, <code>prepare</code>,
+<code>handover_parallel</code>, <code>expose</code>) are accepted and not used yet, as chapter 2 says.</p>
+<h2 id="what-tier-0-gives">What tier 0 gives</h2>
+<ul>
+<li><strong><code>BusActor</code> only</strong>: no cluster and no nomad.</li>
+<li><strong>Two buses</strong> you can open:
+<ul>
+<li>the bus of the <strong>process</strong>, <code>kam.open(kam.Scope.PROCESS)</code>, named <code>process</code>: the actors
+of your program alone, without an agent. It is the bus your unit tests run on;</li>
+<li>the bus of your <strong>session</strong>, <code>kam.open()</code>, named <code>local</code>: the programs of one user on
+one machine, without a cluster, an administrator nor a certificate, with nothing
+installed but Koloq.</li>
+</ul>
+</li>
+<li><strong>Names declared in the manifest</strong> of the package (<code>[[bus.actor]]</code>), each of a kind:
+<code>single</code>, <code>group</code>, <code>on-demand</code>, <code>actor-pool</code> (chapter 3).</li>
+<li><strong>Calls that go straight from one program to the other</strong>: the agent of the session holds
+the directory of names, and no message passes through it.</li>
+<li><strong>The identity of a peer given by the system</strong>: on the bus of a session, the caller of a
+message from another program is the user the system names for that program
+(chapter 4). The directory of the session is the user's alone.</li>
+<li><strong>The agent started on demand</strong>: the first program that opens the bus of the session
+starts the agent, <code>kamagent</code>, which stops by itself once no program uses it (chapter 5).</li>
+<li><strong>The bench</strong>: <code>kam.testing</code> runs real programs and their agent in a test, and
+<code>kam-bench local</code> plays the scenarios of tier 0 (chapter 6).</li>
+<li><strong>Measures, health and a journal</strong>, in the formats of Koloq's own modules (chapter 7).</li>
+<li><strong>Interfaces to the bus for other languages</strong>, JSON-RPC and MCP, on the socket of the
+session.</li>
+</ul>
+<p>A third bus, that of a <strong>cluster</strong> (<code>kam.Scope.CLUSTER</code>, and <code>kam.open()</code> on a machine that
+is part of one), comes with tier 1: this version raises <code>BusUnavailableException</code> for it.</p>
+<h2 id="what-this-version-does-not-do-yet">What this version does not do yet</h2>
+<p>This version of KAM is tier 0 under way. These parts of tier 0 are not there yet; each
+chapter says what it means for you:</p>
+<ul>
+<li>the measures of the runtime, and <code>/metrics</code>, <code>/livez</code>, <code>/readyz</code> (chapter 7);</li>
+<li>the JSON-RPC and MCP interfaces of the bus;</li>
+<li>the manifest table <code>[[bus.actor]]</code> is read by KAM from the manifest a package deploys
+with its resources: the build of Koloq named by this repository warns that the table has
+no effect, and does not check it (chapter 2);</li>
+<li>the contract of an actor of another program is checked at the first call, not when the
+reference is made;</li>
+<li>a call to a program that ended raises <code>root.ActorUnreachableException</code>, not yet
+<code>kam.UnreachableException</code> (chapter 4);</li>
+<li>a program on the bus of the session must be started as a node of the virtual machine,
+<code>kqvm --host --node NAME</code> (chapter 2);</li>
+<li>the roles of the session (which programs of the session may call which names), the
+signals of the bus (messages an actor emits to whoever subscribed), <code>watch</code> (being told
+when an actor ends), and the actors of a name on demand or of an actor pool, which no host
+of the session makes yet (chapter 3).</li>
+</ul>
+<nav class="pager" aria-label="Chapters"><a class="prev" href="index.html">← The guide</a><a class="next" href="02-first-actor.html">2. Your first actor on the bus →</a></nav>
+</div>
+
+    </main>
+    <footer>
+      <div class="wrap">
+        <p>Copyright © 2026 Koloq contributors. MIT OR Apache-2.0. KAM 0.1.0 · <a href="https://github.com/koloq-lang/kam">Source on GitHub</a> · <a href="https://koloq.org/">Koloq</a></p>
+      </div>
+    </footer>
+    <script>
+      document.getElementById('theme').addEventListener('click', () => {
+        const root = document.documentElement;
+        const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        root.dataset.theme = dark ? 'light' : 'dark';
+        try { localStorage.setItem('theme', root.dataset.theme); } catch {}
+      });
+    </script>
+  </body>
+</html>

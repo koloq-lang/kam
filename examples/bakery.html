@@ -1,0 +1,198 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Koloq contributors
+     SPDX-License-Identifier: MIT OR Apache-2.0
+     The frame of every page of the site of KAM (that of koloq.org, src/layouts/Page.astro).
+     site/build_site.kq replaces each @@NAME@@; ../ is the way back to the root of the
+     site from the page ("", "../"), so that the site works under any address. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Example bakery — KAM</title>
+    <meta name="description" content="The bakery: an application of two packages and three actors, on the bus of the session" />
+    <link rel="canonical" href="https://koloq-lang.github.io/kam/examples/bakery.html" />
+    <link rel="icon" type="image/svg+xml" href="../assets/brand/koloq_mesh_favicon.svg" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <meta property="og:title" content="Example bakery — KAM" />
+    <meta property="og:description" content="The bakery: an application of two packages and three actors, on the bus of the session" />
+    <script>
+      try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="../index.html"><img src="../assets/brand/koloq_mesh_mark.svg" width="32" height="32" alt="" /><span class="word">koloq</span> <span class="kam">KAM</span></a>
+        <nav aria-label="Main">
+          <a href="../guide/index.html">Guide</a>
+          <a href="../examples/index.html" aria-current="page">Examples</a>
+          <a href="../api/kam/index.html">API</a>
+          <a href="../install.html">Install</a>
+          <a href="https://github.com/koloq-lang/kam">GitHub</a>
+          <a href="https://koloq.org/">Koloq</a>
+        </nav>
+        <button id="theme" type="button" aria-label="Switch between light and dark">◐</button>
+      </div>
+    </header>
+    <main id="content">
+<div class="wrap prose doc">
+<h1>bakery</h1>
+<p><strong>What it shows</strong>: an application of two packages, <code>kitchen</code> (a library) and <code>bakery</code> (a
+library and a program), on the bus of the session: one program publishes the oven of the
+kitchen, another orders bread from it, an order per customer, made on demand.</p>
+<ul>
+<li><code>src/lib.kq</code>, <code>src/main.kq</code>: the orders and the program, in its two roles: <code>serve</code> and <code>order</code>.</li>
+<li><code>koloq.toml</code>: the names <code>bakery.order</code> and the dependencies on <code>kam</code> and
+<a href="../examples/kitchen.html"><code>kitchen</code></a>.</li>
+</ul>
+<h2 id="run-it">Run it</h2>
+<p>From the root of the repository, each program a node of its own:</p>
+<pre><code class="language-sh"><span class="nf">koloq</span> build
+<span class="nf">kqvm</span> <span class="nb">--host</span> <span class="nb">--node</span> oven   target/debug/bakery.kqx serve <span class="o">&amp;</span>
+<span class="nf">kqvm</span> <span class="nb">--host</span> <span class="nb">--node</span> client target/debug/bakery.kqx order bread   <span class="c1"># bread baked for &lt;user&gt;</span>
+</code></pre>
+<h2 id="its-tests">Its tests</h2>
+<pre><code class="language-sh"><span class="nf">koloq</span> test <span class="nb">-p</span> bakery
+</code></pre>
+<h2 id="its-dependencies">Its dependencies</h2>
+<p>The dependencies as you write them in your package, <a href="../guide/02-first-actor.html#a-package-that-uses-kam">by git and tag</a>:</p>
+<pre><code class="language-toml"><span class="nc">[dependencies]</span>
+<span class="nf">kam</span> <span class="o">=</span> <span class="p">{</span> <span class="nf">git</span> <span class="o">=</span> <span class="s">&quot;https://github.com/koloq-lang/kam&quot;</span><span class="p">,</span> <span class="nf">tag</span> <span class="o">=</span> <span class="s">&quot;v0.1.0&quot;</span><span class="p">,</span> <span class="nf">subdir</span> <span class="o">=</span> <span class="s">&quot;kam&quot;</span> <span class="p">}</span>
+<span class="nf">kitchen</span> <span class="o">=</span> <span class="p">{</span> <span class="nf">git</span> <span class="o">=</span> <span class="s">&quot;https://github.com/koloq-lang/kam&quot;</span><span class="p">,</span> <span class="nf">tag</span> <span class="o">=</span> <span class="s">&quot;v0.1.0&quot;</span><span class="p">,</span> <span class="nf">subdir</span> <span class="o">=</span> <span class="s">&quot;examples/kitchen&quot;</span> <span class="p">}</span>
+</code></pre>
+<h2 id="the-files">The files</h2>
+<p>As they are in <a href="https://github.com/koloq-lang/kam/tree/main/examples/bakery"><code>examples/bakery</code></a>. The manifest below shows the dependencies as you write them in your package, by git and tag (<a href="../guide/02-first-actor.html#a-package-that-uses-kam">why they differ from the repository</a>).</p>
+<h3><code>koloq.toml</code></h3>
+<pre><code class="language-toml"><span class="nc">[package]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;bakery&quot;</span>
+<span class="nf">version</span> <span class="o">=</span> <span class="s">&quot;0.1.0&quot;</span>
+<span class="nf">description</span> <span class="o">=</span> <span class="s">&quot;The bakery: an application of two packages and three actors, on the bus of the session&quot;</span>
+<span class="nf">license</span> <span class="o">=</span> <span class="s">&quot;MIT OR Apache-2.0&quot;</span>
+<span class="nf">authors</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;Koloq contributors&quot;</span><span class="p">]</span>
+<span class="nf">targets</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;kqs&quot;</span><span class="p">,</span> <span class="s">&quot;kqx&quot;</span><span class="p">]</span>
+
+<span class="nc">[dependencies]</span>
+<span class="nf">kam</span> <span class="o">=</span> <span class="p">{</span> <span class="nf">git</span> <span class="o">=</span> <span class="s">&quot;https://github.com/koloq-lang/kam&quot;</span><span class="p">,</span> <span class="nf">tag</span> <span class="o">=</span> <span class="s">&quot;v0.1.0&quot;</span><span class="p">,</span> <span class="nf">subdir</span> <span class="o">=</span> <span class="s">&quot;kam&quot;</span> <span class="p">}</span>
+<span class="nf">kitchen</span> <span class="o">=</span> <span class="p">{</span> <span class="nf">git</span> <span class="o">=</span> <span class="s">&quot;https://github.com/koloq-lang/kam&quot;</span><span class="p">,</span> <span class="nf">tag</span> <span class="o">=</span> <span class="s">&quot;v0.1.0&quot;</span><span class="p">,</span> <span class="nf">subdir</span> <span class="o">=</span> <span class="s">&quot;examples/kitchen&quot;</span> <span class="p">}</span>
+
+<span class="nc">[resolution]</span>
+<span class="nf">allow_global_libs</span> <span class="o">=</span> <span class="kc">false</span>
+
+<span class="c1"># The package deploys its manifest: the bus reads the published names from it.</span>
+<span class="nc">[resources]</span>
+<span class="nf">dir</span> <span class="o">=</span> <span class="s">&quot;.&quot;</span>
+<span class="nf">include</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;/koloq.toml&quot;</span><span class="p">]</span>
+
+<span class="c1"># An order exists for the customer that gives its key (`kam:bakery.order/ada`), made on</span>
+<span class="c1"># demand by `factory` where a host makes actors.</span>
+<span class="nc">[[bus.actor]]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;bakery.order&quot;</span>
+<span class="nf">class</span> <span class="o">=</span> <span class="s">&quot;Order&quot;</span>
+<span class="nf">kind</span> <span class="o">=</span> <span class="s">&quot;on-demand&quot;</span>
+<span class="nf">factory</span> <span class="o">=</span> <span class="s">&quot;new_order&quot;</span>
+</code></pre>
+<h3><code>src/lib.kq</code></h3>
+<pre><code class="language-koloq"><span class="c1">// Copyright (c) 2026 Koloq contributors</span>
+<span class="c1">// SPDX-License-Identifier: MIT OR Apache-2.0</span>
+<span class="sd">/#
+The orders of the bakery example: the actor its manifest declares on demand, one per
+customer (`kam:bakery.order/ada`).
+#/</span>
+<span class="kn">module</span> <span class="n">bakery</span>
+
+<span class="kn">import</span> <span class="n">kam</span>
+
+<span class="k">export</span> <span class="kd">actor</span> <span class="kd">interface</span> <span class="n">OrderApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">add</span><span class="p">(</span><span class="n">item</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span>
+    <span class="kd">fn</span> <span class="nf">items</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">array</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span>
+<span class="p">}</span>
+
+<span class="sd">/# An order of a customer: made on demand, one per key. #/</span>
+<span class="k">export</span> <span class="kd">actor</span> <span class="kd">class</span> <span class="nc">Order</span> <span class="k">extends</span> <span class="nc">kam</span><span class="p">.</span><span class="n">BusActor</span> <span class="kd">implements</span> <span class="n">OrderApi</span> <span class="p">{</span>
+    <span class="k">private</span> <span class="kd">var</span> <span class="n">lines</span> <span class="p">:</span> <span class="kt">array</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span> <span class="o">=</span> <span class="p">[</span><span class="p">]</span>
+
+    <span class="kd">fn</span> <span class="nf">add</span><span class="p">(</span><span class="n">item</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span> <span class="kd">var</span> <span class="p">{</span>
+        <span class="bp">self</span><span class="p">.</span><span class="n">lines</span><span class="p">.</span><span class="n">append</span><span class="p">(</span><span class="n">item</span><span class="p">)</span>
+    <span class="p">}</span>
+
+    <span class="kd">fn</span> <span class="nf">items</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">array</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span> <span class="p">{</span>
+        <span class="k">return</span> <span class="k">clone</span> <span class="bp">self</span><span class="p">.</span><span class="n">lines</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+
+<span class="sd">/#
+The factory the manifest names for the orders, a name on demand: one empty order for the
+customer of `key`.
+@param key  The instance key, the customer (`ada` for `kam:bakery.order/ada`).
+@returns    The order, empty.
+#/</span>
+<span class="k">export</span> <span class="kd">fn</span> <span class="nf">new_order</span><span class="p">(</span><span class="n">key</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Order</span> <span class="p">{</span>
+    <span class="k">return</span> <span class="k">spawn</span><span class="o">&lt;</span><span class="n">Order</span><span class="o">&gt;</span><span class="p">(</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre>
+<h3><code>src/main.kq</code></h3>
+<pre><code class="language-koloq"><span class="c1">// Copyright (c) 2026 Koloq contributors</span>
+<span class="c1">// SPDX-License-Identifier: MIT OR Apache-2.0</span>
+<span class="sd">/#
+bakery: an application of two packages, `kitchen` (an oven, a pool of bakers) and `bakery`
+(the orders), on the bus of the session.
+
+    kqvm --host --node oven    bakery.kqx serve        publishes `kitchen.oven`, and serves
+    kqvm --host --node client  bakery.kqx order ITEM   &quot;ITEM baked for &lt;user&gt;&quot;
+#/</span>
+<span class="kn">program</span> <span class="n">bakery_app</span>
+
+<span class="kn">import</span> <span class="n">io</span>
+<span class="kn">import</span> <span class="n">os</span>
+<span class="kn">import</span> <span class="n">kam</span>
+<span class="kn">import</span> <span class="n">kitchen</span>
+<span class="kn">import</span> <span class="n">bakery</span>
+
+<span class="kd">fn</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">int32</span> <span class="p">{</span>
+    <span class="kd">var</span> <span class="n">args</span> <span class="p">:</span> <span class="kt">array</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span> <span class="o">=</span> <span class="n">os</span><span class="p">.</span><span class="n">args</span><span class="p">(</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">args</span><span class="p">.</span><span class="n">len</span><span class="p">(</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">2</span> <span class="ow">or</span> <span class="p">(</span><span class="n">args</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="s">&quot;order&quot;</span> <span class="ow">and</span> <span class="n">args</span><span class="p">.</span><span class="n">len</span><span class="p">(</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">3</span><span class="p">)</span> <span class="ow">or</span> <span class="p">(</span><span class="n">args</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">!=</span> <span class="s">&quot;serve&quot;</span> <span class="ow">and</span> <span class="n">args</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">!=</span> <span class="s">&quot;order&quot;</span><span class="p">)</span> <span class="p">{</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">eprintln</span><span class="p">(</span><span class="s">&quot;usage: bakery serve | bakery order ITEM (as a node: kqvm --host --node NODE bakery.kqx ...)&quot;</span><span class="p">)</span>
+        <span class="k">return</span> <span class="mi">2</span>
+    <span class="p">}</span>
+    <span class="k">try</span> <span class="p">{</span>
+        <span class="kd">val</span> <span class="n">bus</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">Bus</span> <span class="o">=</span> <span class="n">kam</span><span class="p">.</span><span class="n">open</span><span class="p">(</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">args</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="s">&quot;serve&quot;</span> <span class="p">{</span>
+            <span class="kd">val</span> <span class="n">oven</span> <span class="p">:</span> <span class="n">kitchen</span><span class="p">.</span><span class="n">Oven</span> <span class="o">=</span> <span class="k">spawn</span><span class="o">&lt;</span><span class="n">kitchen</span><span class="p">.</span><span class="n">Oven</span><span class="o">&gt;</span><span class="p">(</span><span class="p">)</span>
+            <span class="n">_</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">connect</span><span class="o">&lt;</span><span class="n">kitchen</span><span class="p">.</span><span class="n">OvenApi</span><span class="o">&gt;</span><span class="p">(</span><span class="n">oven</span><span class="p">,</span> <span class="s">&quot;kam:kitchen.oven&quot;</span><span class="p">)</span>
+            <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="s">&quot;the oven is on the bus {bus.name()}&quot;</span><span class="p">)</span>
+            <span class="c1">// The program has published a name: it serves until it is stopped.</span>
+            <span class="k">return</span> <span class="mi">0</span>
+        <span class="p">}</span>
+        <span class="kd">val</span> <span class="n">oven</span> <span class="p">:</span> <span class="n">kitchen</span><span class="p">.</span><span class="n">OvenApi</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">lookup</span><span class="o">&lt;</span><span class="n">kitchen</span><span class="p">.</span><span class="n">OvenApi</span><span class="o">&gt;</span><span class="p">(</span><span class="s">&quot;kam:kitchen.oven&quot;</span><span class="p">)</span>
+        <span class="kd">val</span> <span class="n">baked</span> <span class="p">:</span> <span class="kt">string</span> <span class="o">=</span> await <span class="n">oven</span><span class="p">.</span><span class="n">bake</span><span class="p">(</span><span class="n">args</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="p">)</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="n">baked</span><span class="p">)</span>
+    <span class="p">}</span> <span class="k">catch</span> <span class="p">(</span><span class="n">e</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">BusUnavailableException</span><span class="p">)</span> <span class="p">{</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">eprintln</span><span class="p">(</span><span class="s">&quot;bakery: {e.message}&quot;</span><span class="p">)</span>
+        <span class="k">return</span> <span class="mi">1</span>
+    <span class="p">}</span> <span class="k">catch</span> <span class="p">(</span><span class="n">e</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">UnknownIdentityException</span><span class="p">)</span> <span class="p">{</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">eprintln</span><span class="p">(</span><span class="s">&quot;bakery: nobody serves &#x27;kitchen.oven&#x27; in this session: start `bakery serve` first&quot;</span><span class="p">)</span>
+        <span class="k">return</span> <span class="mi">1</span>
+    <span class="p">}</span>
+    <span class="k">return</span> <span class="mi">0</span>
+<span class="p">}</span>
+</code></pre>
+<nav class="pager"><a class="prev" href="index.html">← Examples</a></nav>
+</div>
+
+    </main>
+    <footer>
+      <div class="wrap">
+        <p>Copyright © 2026 Koloq contributors. MIT OR Apache-2.0. KAM 0.1.0 · <a href="https://github.com/koloq-lang/kam">Source on GitHub</a> · <a href="https://koloq.org/">Koloq</a></p>
+      </div>
+    </footer>
+    <script>
+      document.getElementById('theme').addEventListener('click', () => {
+        const root = document.documentElement;
+        const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        root.dataset.theme = dark ? 'light' : 'dark';
+        try { localStorage.setItem('theme', root.dataset.theme); } catch {}
+      });
+    </script>
+  </body>
+</html>

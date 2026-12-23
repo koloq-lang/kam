@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>(function(){try{var t=localStorage.getItem('theme');if(t!=='light'&&t!=='dark'){t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<meta name="search-root" content="./">
+<title>kam.testing — KAM Docs</title>
+<link rel="icon" type="image/svg+xml" href="./assets/kam_favicon.svg">
+<link rel="stylesheet" href="./assets/koloq_doc.css">
+<style>
+.kq-header { background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(12px); border-bottom: 1px solid #E2E8F0; }
+.kq-brand-logo { display: block; height: 28px; width: auto; max-height: 28px; flex-shrink: 0; }
+.kq-logo-light { display: block !important; }
+.kq-logo-dark { display: none !important; }
+:root[data-theme="dark"] .kq-header { background: rgba(11, 15, 25, 0.85); border-bottom: 1px solid #1E293B; }
+:root[data-theme="dark"] .kq-logo-light { display: none !important; }
+:root[data-theme="dark"] .kq-logo-dark { display: block !important; }
+</style>
+</head>
+<body>
+<button type="button" class="kq-theme-toggle" aria-label="Switch between the light and the dark theme" title="Light or dark" onclick="var r=document.documentElement,t=r.getAttribute('data-theme')==='dark'?'light':'dark';r.setAttribute('data-theme',t);try{localStorage.setItem('theme',t);}catch(e){}">◐</button>
+<header class="kq-header">
+  <div class="kq-header-inner">
+    <a href="../../../index.html" class="kq-brand" aria-label="KAM, the Koloq Actor Mesh">
+      <img src="./assets/kam_logo_light.svg" alt="KAM" class="kq-brand-logo kq-logo-light">
+      <img src="./assets/kam_logo_dark.svg" alt="KAM" class="kq-brand-logo kq-logo-dark">
+      <span class="kq-brand-pill">DOCS</span>
+    </a>
+    <div class="kq-header-right">
+      <div class="search-box">
+  <input id="search-input" type="search" placeholder="Search symbols… (⌘K)"
+         aria-label="Search symbols" autocomplete="off">
+  <ul id="search-results"></ul>
+</div>
+
+    </div>
+  </div>
+</header>
+<main>
+<nav class="breadcrumb"><a href="../../index.html">Documentation</a> › <a href="../index.html">kam</a> › kam.testing</nav>
+<h1>kam.testing</h1>
+<p>Version 0.1.0</p>
+<h2>Modules</h2><table><thead><tr><th>Name</th><th>Summary</th></tr></thead><tbody><tr><td><a href="testing.html"><code>testing</code></a></td><td>The bench of the Koloq Actor Mesh (specification, 19.4; A.13 § 11), at tier 0: several programs of one user and the agent of their session, real processes on the machine of the test (the level N0 of the bench).</td></tr></tbody></table>
+<h2>Classes</h2><table><thead><tr><th>Name</th><th>Summary</th></tr></thead><tbody><tr><td><a href="WaitException/index.html"><code>WaitException</code></a></td><td>A wait whose bound is past: the state it waited for did not come.</td></tr><tr><td><a href="TestProgram/index.html"><code>TestProgram</code></a></td><td>A program the session started, a node of its own.</td></tr><tr><td><a href="TestSession/index.html"><code>TestSession</code></a></td><td>A session of the bench: a directory of its own, the programs started in it, its agent, its seed and its delays. A session is stopped by <code>stop</code>, which ends what it started.</td></tr></tbody></table>
+<h2>Structs</h2><table><thead><tr><th>Name</th><th>Summary</th></tr></thead><tbody><tr><td><a href="Durations.struct/index.html"><code>Durations</code></a></td><td>The delays of a session of the bench: each is a parameter of the run.</td></tr></tbody></table>
+<h2>Functions</h2><table><thead><tr><th>Name</th><th>Signature</th><th>Summary</th></tr></thead><tbody><tr><td><a href="durations.fn.html"><code>durations</code></a></td><td><code class="kq-sig"><span class="kd">fn</span> <span class="nf">durations</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kd">struct</span> <a href="Durations.struct/index.html"><span class="n">Durations</span></a></code></td><td>The delays of a run: <code>KAM_TEST_WAIT</code> and <code>KAM_TEST_IDLE</code> when they are set (durations, such as <code>30s</code>), else 20 s for a wait and 5 s for the idle delay of the agent.</td></tr><tr><td><a href="seed.html"><code>seed</code></a></td><td><code class="kq-sig"><span class="kd">fn</span> <span class="nf">seed</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">uint64</span></code></td><td>The seed of a run: <code>KAM_TEST_SEED</code> when it is set, else one drawn from the clock.</td></tr><tr><td><a href="wait_until.html"><code>wait_until</code></a></td><td><code class="kq-sig"><span class="kd">fn</span> <span class="nf">wait_until</span><span class="p">(</span><span class="n">what</span> <span class="p">:</span> <span class="kt">string</span><span class="p">,</span> <span class="n">check</span> <span class="p">:</span> <span class="kd">fn</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">bool</span><span class="p">,</span> <span class="n">timeout_ms</span> <span class="p">:</span> <span class="kt">int64</span><span class="p">)</span></code></td><td>Waits until <code>check</code> holds, <code>timeout_ms</code> at most: the test waits for a state, never for a delay (19.4, r. 2). The check is looked at once at once, then every 20 ms.</td></tr><tr><td><a href="mark_ready.html"><code>mark_ready</code></a></td><td><code class="kq-sig"><span class="kd">fn</span> <span class="nf">mark_ready</span><span class="p">(</span><span class="p">)</span></code></td><td>Tells the session that started this program that it is ready: writes the file the session named for it (<code>KAM_TEST_READY</code>). A program started outside a session does nothing.</td></tr><tr><td><a href="session.html"><code>session</code></a></td><td><code class="kq-sig"><span class="kd">fn</span> <span class="nf">session</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <a href="TestSession/index.html"><span class="n">TestSession</span></a></code></td><td>A session of the bench, under the seed and the delays of the run (<code>seed()</code>, <code>durations()</code>).</td></tr><tr><td><a href="session.html"><code>session</code></a></td><td><code class="kq-sig"><span class="kd">fn</span> <span class="nf">session</span><span class="p">(</span><span class="n">seed</span> <span class="p">:</span> <span class="kt">uint64</span><span class="p">,</span> <span class="n">delays</span> <span class="p">:</span> <span class="kd">struct</span> <a href="Durations.struct/index.html"><span class="n">Durations</span></a><span class="p">)</span> <span class="o">-&gt;</span> <a href="TestSession/index.html"><span class="n">TestSession</span></a></code></td><td>A session of the bench, under a seed and delays the test gives.</td></tr></tbody></table>
+</main>
+<footer class="kq-footer">
+  <div class="kq-footer-inner">
+    <span>KAM, the Koloq Actor Mesh</span>
+    <span class="kq-footer-dot">·</span>
+    <span>Official Documentation</span>
+  </div>
+</footer>
+<script src="./search.js"></script>
+</body>
+</html>

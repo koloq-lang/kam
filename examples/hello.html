@@ -1,0 +1,104 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Koloq contributors
+     SPDX-License-Identifier: MIT OR Apache-2.0
+     The frame of every page of the site of KAM (that of koloq.org, src/layouts/Page.astro).
+     site/build_site.kq replaces each @@NAME@@; ../ is the way back to the root of the
+     site from the page ("", "../"), so that the site works under any address. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Example hello — KAM</title>
+    <meta name="description" content="The smallest program that uses the kam library" />
+    <link rel="canonical" href="https://koloq-lang.github.io/kam/examples/hello.html" />
+    <link rel="icon" type="image/svg+xml" href="../assets/brand/koloq_mesh_favicon.svg" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <meta property="og:title" content="Example hello — KAM" />
+    <meta property="og:description" content="The smallest program that uses the kam library" />
+    <script>
+      try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="../index.html"><img src="../assets/brand/koloq_mesh_mark.svg" width="32" height="32" alt="" /><span class="word">koloq</span> <span class="kam">KAM</span></a>
+        <nav aria-label="Main">
+          <a href="../guide/index.html">Guide</a>
+          <a href="../examples/index.html" aria-current="page">Examples</a>
+          <a href="../api/kam/index.html">API</a>
+          <a href="../install.html">Install</a>
+          <a href="https://github.com/koloq-lang/kam">GitHub</a>
+          <a href="https://koloq.org/">Koloq</a>
+        </nav>
+        <button id="theme" type="button" aria-label="Switch between light and dark">◐</button>
+      </div>
+    </header>
+    <main id="content">
+<div class="wrap prose doc">
+<h1>hello</h1>
+<p><strong>What it shows</strong>: the smallest program that uses the <code>kam</code> library: one <code>program</code>, one
+dependency.</p>
+<ul>
+<li><code>src/main.kq</code>: the program.</li>
+<li><code>koloq.toml</code>: the package, and its dependency on <code>kam</code>.</li>
+</ul>
+<h2 id="run-it">Run it</h2>
+<p>From the root of the repository:</p>
+<pre><code class="language-sh"><span class="nf">koloq</span> run <span class="nb">-p</span> hello    <span class="c1"># hello from kam 0.1.0</span>
+</code></pre>
+<h2 id="its-dependencies">Its dependencies</h2>
+<p>The dependencies as you write them in your package, <a href="../guide/02-first-actor.html#a-package-that-uses-kam">by git and tag</a>:</p>
+<pre><code class="language-toml"><span class="nc">[dependencies]</span>
+<span class="nf">kam</span> <span class="o">=</span> <span class="p">{</span> <span class="nf">git</span> <span class="o">=</span> <span class="s">&quot;https://github.com/koloq-lang/kam&quot;</span><span class="p">,</span> <span class="nf">tag</span> <span class="o">=</span> <span class="s">&quot;v0.1.0&quot;</span><span class="p">,</span> <span class="nf">subdir</span> <span class="o">=</span> <span class="s">&quot;kam&quot;</span> <span class="p">}</span>
+</code></pre>
+<h2 id="the-files">The files</h2>
+<p>As they are in <a href="https://github.com/koloq-lang/kam/tree/main/examples/hello"><code>examples/hello</code></a>. The manifest below shows the dependencies as you write them in your package, by git and tag (<a href="../guide/02-first-actor.html#a-package-that-uses-kam">why they differ from the repository</a>).</p>
+<h3><code>koloq.toml</code></h3>
+<pre><code class="language-toml"><span class="nc">[package]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;hello&quot;</span>
+<span class="nf">version</span> <span class="o">=</span> <span class="s">&quot;0.1.0&quot;</span>
+<span class="nf">description</span> <span class="o">=</span> <span class="s">&quot;The smallest program that uses the kam library&quot;</span>
+<span class="nf">license</span> <span class="o">=</span> <span class="s">&quot;MIT OR Apache-2.0&quot;</span>
+<span class="nf">authors</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;Koloq contributors&quot;</span><span class="p">]</span>
+<span class="nf">targets</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;kqx&quot;</span><span class="p">]</span>
+
+<span class="nc">[dependencies]</span>
+<span class="nf">kam</span> <span class="o">=</span> <span class="p">{</span> <span class="nf">git</span> <span class="o">=</span> <span class="s">&quot;https://github.com/koloq-lang/kam&quot;</span><span class="p">,</span> <span class="nf">tag</span> <span class="o">=</span> <span class="s">&quot;v0.1.0&quot;</span><span class="p">,</span> <span class="nf">subdir</span> <span class="o">=</span> <span class="s">&quot;kam&quot;</span> <span class="p">}</span>
+
+<span class="nc">[resolution]</span>
+<span class="nf">allow_global_libs</span> <span class="o">=</span> <span class="kc">false</span>
+</code></pre>
+<h3><code>src/main.kq</code></h3>
+<pre><code class="language-koloq"><span class="c1">// Copyright (c) 2026 Koloq contributors</span>
+<span class="c1">// SPDX-License-Identifier: MIT OR Apache-2.0</span>
+<span class="sd">/# hello: the smallest program that uses the kam library. #/</span>
+<span class="kn">program</span> <span class="n">hello</span>
+
+<span class="kn">import</span> <span class="n">io</span>
+<span class="kn">import</span> <span class="n">kam</span>
+
+<span class="kd">fn</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+    <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="s">&quot;hello from kam &quot;</span> <span class="o">+</span> <span class="n">kam</span><span class="p">.</span><span class="n">version</span><span class="p">(</span><span class="p">)</span><span class="p">)</span>
+<span class="p">}</span>
+</code></pre>
+<nav class="pager"><a class="prev" href="index.html">← Examples</a></nav>
+</div>
+
+    </main>
+    <footer>
+      <div class="wrap">
+        <p>Copyright © 2026 Koloq contributors. MIT OR Apache-2.0. KAM 0.1.0 · <a href="https://github.com/koloq-lang/kam">Source on GitHub</a> · <a href="https://koloq.org/">Koloq</a></p>
+      </div>
+    </footer>
+    <script>
+      document.getElementById('theme').addEventListener('click', () => {
+        const root = document.documentElement;
+        const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        root.dataset.theme = dark ? 'light' : 'dark';
+        try { localStorage.setItem('theme', root.dataset.theme); } catch {}
+      });
+    </script>
+  </body>
+</html>

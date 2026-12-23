@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>(function(){try{var t=localStorage.getItem('theme');if(t!=='light'&&t!=='dark'){t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<meta name="search-root" content="../">
+<title>BusActor — KAM Docs</title>
+<link rel="icon" type="image/svg+xml" href="../assets/kam_favicon.svg">
+<link rel="stylesheet" href="../assets/koloq_doc.css">
+<style>
+.kq-header { background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(12px); border-bottom: 1px solid #E2E8F0; }
+.kq-brand-logo { display: block; height: 28px; width: auto; max-height: 28px; flex-shrink: 0; }
+.kq-logo-light { display: block !important; }
+.kq-logo-dark { display: none !important; }
+:root[data-theme="dark"] .kq-header { background: rgba(11, 15, 25, 0.85); border-bottom: 1px solid #1E293B; }
+:root[data-theme="dark"] .kq-logo-light { display: none !important; }
+:root[data-theme="dark"] .kq-logo-dark { display: block !important; }
+</style>
+</head>
+<body>
+<button type="button" class="kq-theme-toggle" aria-label="Switch between the light and the dark theme" title="Light or dark" onclick="var r=document.documentElement,t=r.getAttribute('data-theme')==='dark'?'light':'dark';r.setAttribute('data-theme',t);try{localStorage.setItem('theme',t);}catch(e){}">◐</button>
+<header class="kq-header">
+  <div class="kq-header-inner">
+    <a href="../../../index.html" class="kq-brand" aria-label="KAM, the Koloq Actor Mesh">
+      <img src="../assets/kam_logo_light.svg" alt="KAM" class="kq-brand-logo kq-logo-light">
+      <img src="../assets/kam_logo_dark.svg" alt="KAM" class="kq-brand-logo kq-logo-dark">
+      <span class="kq-brand-pill">DOCS</span>
+    </a>
+    <div class="kq-header-right">
+      <div class="search-box">
+  <input id="search-input" type="search" placeholder="Search symbols… (⌘K)"
+         aria-label="Search symbols" autocomplete="off">
+  <ul id="search-results"></ul>
+</div>
+
+    </div>
+  </div>
+</header>
+<main>
+<nav class="breadcrumb"><a href="../../index.html">Documentation</a> › <a href="../index.html">kam</a> › BusActor</nav>
+<h1><span class="kind">actor</span><code class="kq-sig"><span class="kd">actor</span> <span class="kd">class</span> <span class="nc">BusActor</span> <span class="k">extends</span> <span class="nc">Actor</span></code></h1>
+<p class="kq-lead">An actor that goes on a bus: the base class of every actor a package publishes. Connected under a name its manifest declares (<code>Bus.connect</code>), it is reached by its contracts, the <code>actor interface</code>s it implements.</p>
+<p>A class that overrides <code>onBeforeMessage</code>, <code>onAfterMessage</code>, <code>onError</code> or <code>onRestart</code> calls
+the same hook of <code>super</code> first: in this version the call identifier of a message is renewed
+there, a message is told from a hook, and the runtime measures the message there (13.2, r. 4).</p>
+
+<section class="kq-doc-section kq-methods-section"><h2>Methods</h2><table class="kq-table kq-methods-table"><thead><tr><th>Name</th><th>Signature</th><th>Summary</th></tr></thead><tbody><tr><td><a href="../BusActor/bus.html"><code>bus</code></a></td><td><code class="kq-sig"><span class="kd">fn</span> <span class="nf">bus</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <a href="../Bus/index.html"><span class="n">Bus</span></a></code></td><td>The bus of this actor: the one it is connected to. An actor that is not connected has the bus of the place its program runs in, as <code>kam.open()</code> gives it.</td></tr><tr><td><a href="../BusActor/caller.html"><code>caller</code></a></td><td><code class="kq-sig"><span class="kd">fn</span> <span class="nf">caller</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kd">struct</span> <a href="../Caller/index.html"><span class="n">Caller</span></a></code></td><td>The caller of the message being handled, as the runtime established it; in a hook, the caller of what set it off -- the runtime, for a timer. On the bus of a session, the caller of a message that comes from another program is that program, under the user of the session, which the system gave when the link to it was made (16.2, r. 7, 8): at this tier nothing more of it is proven, and its package, its node and its actor are empty.</td></tr><tr><td><a href="../BusActor/message_id.html"><code>message_id</code></a></td><td><code class="kq-sig"><span class="kd">fn</span> <span class="nf">message_id</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">string</span></code></td><td>The call identifier of the message being handled: 32 lowercase hexadecimal digits, never empty, the same for the whole handling and other for every message. It is the idempotency key of a handling that makes an outside effect; a handling that serves several callers forms its keys of the caller and of it, never of it alone.</td></tr><tr><td><a href="../BusActor/trace_id.html"><code>trace_id</code></a></td><td><code class="kq-sig"><span class="kd">fn</span> <span class="nf">trace_id</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">string</span></code></td><td>The identifier of the trace the message being handled is part of.</td></tr><tr><td><a href="../BusActor/onBeforeMessage.html"><code>onBeforeMessage</code></a></td><td><code class="kq-sig"><span class="kd">fn</span> <span class="nf">onBeforeMessage</span><span class="p">(</span><span class="n">method</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span> <span class="kd">var</span></code></td><td>Renews the call identifier for the message that begins, and starts measuring it (13.2, r. 4).</td></tr><tr><td><a href="../BusActor/onError.html"><code>onError</code></a></td><td><code class="kq-sig"><span class="kd">fn</span> <span class="nf">onError</span><span class="p">(</span><span class="n">error</span> <span class="p">:</span> <span class="kt">pointer</span><span class="o">&lt;</span><span class="n">Exception</span><span class="o">&gt;</span><span class="p">)</span> <span class="kd">var</span></code></td><td>Notes what the message under way raised, for its outcome.</td></tr><tr><td><a href="../BusActor/onAfterMessage.html"><code>onAfterMessage</code></a></td><td><code class="kq-sig"><span class="kd">fn</span> <span class="nf">onAfterMessage</span><span class="p">(</span><span class="n">method</span> <span class="p">:</span> <span class="kt">string</span><span class="p">,</span> <span class="n">ok</span> <span class="p">:</span> <span class="kt">bool</span><span class="p">)</span></code></td><td>Counts the message that ends, under the actor's published name: its outcome and its duration (13.2, r. 31).</td></tr><tr><td><a href="../BusActor/onRestart.html"><code>onRestart</code></a></td><td><code class="kq-sig"><span class="kd">fn</span> <span class="nf">onRestart</span><span class="p">(</span><span class="n">reason</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span></code></td><td>Counts the restart of the actor, and writes it to the journal (13.1, r. 5).</td></tr></tbody></table></section>
+<hr><span class="since">Since: 0.1</span>  <span class="since">Source: <code>kam/src/actor.kq:62</code></span>
+</main>
+<footer class="kq-footer">
+  <div class="kq-footer-inner">
+    <span>KAM, the Koloq Actor Mesh</span>
+    <span class="kq-footer-dot">·</span>
+    <span>Official Documentation</span>
+  </div>
+</footer>
+<script src="../search.js"></script>
+</body>
+</html>

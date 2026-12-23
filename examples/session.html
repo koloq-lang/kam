@@ -1,0 +1,161 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Koloq contributors
+     SPDX-License-Identifier: MIT OR Apache-2.0
+     The frame of every page of the site of KAM (that of koloq.org, src/layouts/Page.astro).
+     site/build_site.kq replaces each @@NAME@@; ../ is the way back to the root of the
+     site from the page ("", "../"), so that the site works under any address. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Example session — KAM</title>
+    <meta name="description" content="Two programs of one user on the bus of the session" />
+    <link rel="canonical" href="https://koloq-lang.github.io/kam/examples/session.html" />
+    <link rel="icon" type="image/svg+xml" href="../assets/brand/koloq_mesh_favicon.svg" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <meta property="og:title" content="Example session — KAM" />
+    <meta property="og:description" content="Two programs of one user on the bus of the session" />
+    <script>
+      try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="../index.html"><img src="../assets/brand/koloq_mesh_mark.svg" width="32" height="32" alt="" /><span class="word">koloq</span> <span class="kam">KAM</span></a>
+        <nav aria-label="Main">
+          <a href="../guide/index.html">Guide</a>
+          <a href="../examples/index.html" aria-current="page">Examples</a>
+          <a href="../api/kam/index.html">API</a>
+          <a href="../install.html">Install</a>
+          <a href="https://github.com/koloq-lang/kam">GitHub</a>
+          <a href="https://koloq.org/">Koloq</a>
+        </nav>
+        <button id="theme" type="button" aria-label="Switch between light and dark">◐</button>
+      </div>
+    </header>
+    <main id="content">
+<div class="wrap prose doc">
+<h1>session</h1>
+<p><strong>What it shows</strong>: two programs of one user that talk on the bus of the session, without a
+cluster. One publishes a name and serves; the other calls it.</p>
+<ul>
+<li><code>src/main.kq</code>: the program, in its two roles: <code>serve</code> and a name to greet.</li>
+<li><code>koloq.toml</code>: the package, and its dependency on <code>kam</code>.</li>
+</ul>
+<h2 id="run-it">Run it</h2>
+<p>From the root of the repository, each program a node of its own:</p>
+<pre><code class="language-sh"><span class="nf">koloq</span> build
+<span class="nf">kqvm</span> <span class="nb">--host</span> <span class="nb">--node</span> greeter target/debug/session.kqx serve <span class="o">&amp;</span>   <span class="c1"># greeter is on the bus local</span>
+<span class="nf">kqvm</span> <span class="nb">--host</span> <span class="nb">--node</span> caller  target/debug/session.kqx Ada       <span class="c1"># hello Ada, from the session of &lt;user&gt;</span>
+</code></pre>
+<p>The first of the two to open the bus starts the agent of the session, <code>kamagent</code>, which
+stops by itself a while after both have ended.</p>
+<h2 id="its-dependencies">Its dependencies</h2>
+<p>The dependencies as you write them in your package, <a href="../guide/02-first-actor.html#a-package-that-uses-kam">by git and tag</a>:</p>
+<pre><code class="language-toml"><span class="nc">[dependencies]</span>
+<span class="nf">kam</span> <span class="o">=</span> <span class="p">{</span> <span class="nf">git</span> <span class="o">=</span> <span class="s">&quot;https://github.com/koloq-lang/kam&quot;</span><span class="p">,</span> <span class="nf">tag</span> <span class="o">=</span> <span class="s">&quot;v0.1.0&quot;</span><span class="p">,</span> <span class="nf">subdir</span> <span class="o">=</span> <span class="s">&quot;kam&quot;</span> <span class="p">}</span>
+</code></pre>
+<h2 id="the-files">The files</h2>
+<p>As they are in <a href="https://github.com/koloq-lang/kam/tree/main/examples/session"><code>examples/session</code></a>. The manifest below shows the dependencies as you write them in your package, by git and tag (<a href="../guide/02-first-actor.html#a-package-that-uses-kam">why they differ from the repository</a>).</p>
+<h3><code>koloq.toml</code></h3>
+<pre><code class="language-toml"><span class="nc">[package]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;session&quot;</span>
+<span class="nf">version</span> <span class="o">=</span> <span class="s">&quot;0.1.0&quot;</span>
+<span class="nf">description</span> <span class="o">=</span> <span class="s">&quot;Two programs of one user on the bus of the session&quot;</span>
+<span class="nf">license</span> <span class="o">=</span> <span class="s">&quot;MIT OR Apache-2.0&quot;</span>
+<span class="nf">authors</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;Koloq contributors&quot;</span><span class="p">]</span>
+<span class="nf">targets</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;kqx&quot;</span><span class="p">]</span>
+
+<span class="nc">[dependencies]</span>
+<span class="nf">kam</span> <span class="o">=</span> <span class="p">{</span> <span class="nf">git</span> <span class="o">=</span> <span class="s">&quot;https://github.com/koloq-lang/kam&quot;</span><span class="p">,</span> <span class="nf">tag</span> <span class="o">=</span> <span class="s">&quot;v0.1.0&quot;</span><span class="p">,</span> <span class="nf">subdir</span> <span class="o">=</span> <span class="s">&quot;kam&quot;</span> <span class="p">}</span>
+
+<span class="nc">[resolution]</span>
+<span class="nf">allow_global_libs</span> <span class="o">=</span> <span class="kc">false</span>
+
+<span class="c1"># The package deploys its manifest: the bus reads the published names from it.</span>
+<span class="nc">[resources]</span>
+<span class="nf">dir</span> <span class="o">=</span> <span class="s">&quot;.&quot;</span>
+<span class="nf">include</span> <span class="o">=</span> <span class="p">[</span><span class="s">&quot;/koloq.toml&quot;</span><span class="p">]</span>
+
+<span class="nc">[[bus.actor]]</span>
+<span class="nf">name</span> <span class="o">=</span> <span class="s">&quot;greeter&quot;</span>
+<span class="nf">class</span> <span class="o">=</span> <span class="s">&quot;Greeter&quot;</span>
+<span class="nf">kind</span> <span class="o">=</span> <span class="s">&quot;single&quot;</span>
+</code></pre>
+<h3><code>src/main.kq</code></h3>
+<pre><code class="language-koloq"><span class="c1">// Copyright (c) 2026 Koloq contributors</span>
+<span class="c1">// SPDX-License-Identifier: MIT OR Apache-2.0</span>
+<span class="sd">/#
+session: two programs of one user that talk on the bus of the session, without a cluster.
+
+    kqvm --host --node greeter session.kqx serve     publishes `greeter`, and serves
+    kqvm --host --node caller  session.kqx Ada       calls it: &quot;hello Ada, from the session of &lt;user&gt;&quot;
+
+Each is a node of the virtual machine, under a name of its own. The first that opens the
+bus starts the agent of the session (`kamagent`), which stops by itself once both have ended.
+#/</span>
+<span class="kn">program</span> <span class="n">session</span>
+
+<span class="kn">import</span> <span class="n">io</span>
+<span class="kn">import</span> <span class="n">os</span>
+<span class="kn">import</span> <span class="n">kam</span>
+
+<span class="kd">actor</span> <span class="kd">interface</span> <span class="n">GreeterApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">greet</span><span class="p">(</span><span class="n">name</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">string</span>
+<span class="p">}</span>
+
+<span class="kd">actor</span> <span class="kd">class</span> <span class="nc">Greeter</span> <span class="k">extends</span> <span class="nc">kam</span><span class="p">.</span><span class="n">BusActor</span> <span class="kd">implements</span> <span class="n">GreeterApi</span> <span class="p">{</span>
+    <span class="kd">fn</span> <span class="nf">greet</span><span class="p">(</span><span class="n">name</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">string</span> <span class="p">{</span>
+        <span class="k">return</span> <span class="s">&quot;hello {name}, from the session of {self.caller().principal}&quot;</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+
+<span class="kd">fn</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kt">int32</span> <span class="p">{</span>
+    <span class="kd">var</span> <span class="n">args</span> <span class="p">:</span> <span class="kt">array</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span> <span class="o">=</span> <span class="n">os</span><span class="p">.</span><span class="n">args</span><span class="p">(</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">args</span><span class="p">.</span><span class="n">len</span><span class="p">(</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">2</span> <span class="p">{</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">eprintln</span><span class="p">(</span><span class="s">&quot;usage: session serve | session NAME (as a node: kqvm --host --node NODE session.kqx ...)&quot;</span><span class="p">)</span>
+        <span class="k">return</span> <span class="mi">2</span>
+    <span class="p">}</span>
+    <span class="k">try</span> <span class="p">{</span>
+        <span class="kd">val</span> <span class="n">bus</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">Bus</span> <span class="o">=</span> <span class="n">kam</span><span class="p">.</span><span class="n">open</span><span class="p">(</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">args</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="s">&quot;serve&quot;</span> <span class="p">{</span>
+            <span class="kd">val</span> <span class="n">greeter</span> <span class="p">:</span> <span class="n">Greeter</span> <span class="o">=</span> <span class="k">spawn</span><span class="o">&lt;</span><span class="n">Greeter</span><span class="o">&gt;</span><span class="p">(</span><span class="p">)</span>
+            <span class="n">_</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">connect</span><span class="o">&lt;</span><span class="n">GreeterApi</span><span class="o">&gt;</span><span class="p">(</span><span class="n">greeter</span><span class="p">,</span> <span class="s">&quot;kam:greeter&quot;</span><span class="p">)</span>
+            <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="s">&quot;greeter is on the bus {bus.name()}&quot;</span><span class="p">)</span>
+            <span class="c1">// The program has published a name: it serves until it is stopped.</span>
+            <span class="k">return</span> <span class="mi">0</span>
+        <span class="p">}</span>
+        <span class="kd">val</span> <span class="n">greeter</span> <span class="p">:</span> <span class="n">GreeterApi</span> <span class="o">=</span> <span class="n">bus</span><span class="p">.</span><span class="n">lookup</span><span class="o">&lt;</span><span class="n">GreeterApi</span><span class="o">&gt;</span><span class="p">(</span><span class="s">&quot;kam:greeter&quot;</span><span class="p">)</span>
+        <span class="kd">val</span> <span class="n">said</span> <span class="p">:</span> <span class="kt">string</span> <span class="o">=</span> await <span class="n">greeter</span><span class="p">.</span><span class="n">greet</span><span class="p">(</span><span class="n">args</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="p">)</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">println</span><span class="p">(</span><span class="n">said</span><span class="p">)</span>
+    <span class="p">}</span> <span class="k">catch</span> <span class="p">(</span><span class="n">e</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">BusUnavailableException</span><span class="p">)</span> <span class="p">{</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">eprintln</span><span class="p">(</span><span class="s">&quot;session: {e.message}&quot;</span><span class="p">)</span>
+        <span class="k">return</span> <span class="mi">1</span>
+    <span class="p">}</span> <span class="k">catch</span> <span class="p">(</span><span class="n">e</span> <span class="p">:</span> <span class="n">kam</span><span class="p">.</span><span class="n">UnknownIdentityException</span><span class="p">)</span> <span class="p">{</span>
+        <span class="n">io</span><span class="p">.</span><span class="n">eprintln</span><span class="p">(</span><span class="s">&quot;session: nobody serves &#x27;greeter&#x27; in this session: start `session serve` first&quot;</span><span class="p">)</span>
+        <span class="k">return</span> <span class="mi">1</span>
+    <span class="p">}</span>
+    <span class="k">return</span> <span class="mi">0</span>
+<span class="p">}</span>
+</code></pre>
+<nav class="pager"><a class="prev" href="index.html">← Examples</a></nav>
+</div>
+
+    </main>
+    <footer>
+      <div class="wrap">
+        <p>Copyright © 2026 Koloq contributors. MIT OR Apache-2.0. KAM 0.1.0 · <a href="https://github.com/koloq-lang/kam">Source on GitHub</a> · <a href="https://koloq.org/">Koloq</a></p>
+      </div>
+    </footer>
+    <script>
+      document.getElementById('theme').addEventListener('click', () => {
+        const root = document.documentElement;
+        const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        root.dataset.theme = dark ? 'light' : 'dark';
+        try { localStorage.setItem('theme', root.dataset.theme); } catch {}
+      });
+    </script>
+  </body>
+</html>

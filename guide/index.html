@@ -1,0 +1,124 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Koloq contributors
+     SPDX-License-Identifier: MIT OR Apache-2.0
+     The frame of every page of the site of KAM (that of koloq.org, src/layouts/Page.astro).
+     site/build_site.kq replaces each @@NAME@@; ../ is the way back to the root of the
+     site from the page ("", "../"), so that the site works under any address. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The guide — KAM</title>
+    <meta name="description" content="The guide of the Koloq Actor Mesh (KAM): from what KAM is to the tests of your programs." />
+    <link rel="canonical" href="https://koloq-lang.github.io/kam/guide/" />
+    <link rel="icon" type="image/svg+xml" href="../assets/brand/koloq_mesh_favicon.svg" />
+    <link rel="stylesheet" href="../assets/site.css" />
+    <meta property="og:title" content="The guide — KAM" />
+    <meta property="og:description" content="The guide of the Koloq Actor Mesh (KAM): from what KAM is to the tests of your programs." />
+    <script>
+      try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="../index.html"><img src="../assets/brand/koloq_mesh_mark.svg" width="32" height="32" alt="" /><span class="word">koloq</span> <span class="kam">KAM</span></a>
+        <nav aria-label="Main">
+          <a href="../guide/index.html" aria-current="page">Guide</a>
+          <a href="../examples/index.html">Examples</a>
+          <a href="../api/kam/index.html">API</a>
+          <a href="../install.html">Install</a>
+          <a href="https://github.com/koloq-lang/kam">GitHub</a>
+          <a href="https://koloq.org/">Koloq</a>
+        </nav>
+        <button id="theme" type="button" aria-label="Switch between light and dark">◐</button>
+      </div>
+    </header>
+    <main id="content">
+<div class="wrap prose doc">
+<h1>The KAM guide</h1>
+<p>This guide is for a Koloq developer who meets the Koloq Actor Mesh (KAM) for the first time.
+It goes from what KAM is to a program of yours whose actors are called by other programs,
+then to its tests and to what you can observe of it. It describes <strong>tier 0</strong>, the first
+tier of KAM: programs of one user, on one machine, that call one another's actors.</p>
+<p>You need to know Koloq: its actors (<code>actor class</code>, <code>spawn</code>, <code>await</code>), its <code>actor interface</code>s,
+its packages and their <code>koloq.toml</code>. Nothing else is assumed.</p>
+<h2 id="the-chapters">The chapters</h2>
+<p>Read them in order the first time; each one leans on the ones before it.</p>
+<table>
+<thead>
+<tr>
+<th>chapter</th>
+<th>what you learn</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../guide/01-kam-and-tier-0.html">1. KAM and tier 0</a></td>
+<td>what KAM is, its tiers, what tier 0 gives and what this version of KAM does not do yet</td>
+</tr>
+<tr>
+<td><a href="../guide/02-first-actor.html">2. Your first actor on the bus</a></td>
+<td>declare a <code>BusActor</code> in the manifest, publish it, find it and call it; first on the bus of a process, then on the bus of your session</td>
+</tr>
+<tr>
+<td><a href="../guide/03-kinds-of-names.html">3. Kinds of names</a></td>
+<td><code>single</code>, <code>group</code>, the names on demand, the actor pool; which verb goes with which</td>
+</tr>
+<tr>
+<td><a href="../guide/04-caller-and-failures.html">4. The caller and the failures</a></td>
+<td><code>caller()</code>, the exceptions of a call and of the bus, <code>DegradedReason</code> and the refusal for overload</td>
+</tr>
+<tr>
+<td><a href="../guide/05-kamagent.html">5. The agent, <code>kamagent</code></a></td>
+<td>the agent of your session: how it starts and stops, its file, its directory, its options</td>
+</tr>
+<tr>
+<td><a href="../guide/06-testing.html">6. Testing</a></td>
+<td>tests on the bus of a process, tests of several programs with <code>kam.testing</code>, and <code>kam-bench local</code></td>
+</tr>
+<tr>
+<td><a href="../guide/07-observing.html">7. Measures, health and the journal</a></td>
+<td>the measures, <code>/metrics</code>, <code>/livez</code>, <code>/readyz</code> and the journal at tier 0</td>
+</tr>
+</tbody>
+</table>
+<h2 id="the-koloq-version">The Koloq version</h2>
+<p>KAM 0.1.0 needs Koloq <code>1.0.0-rc.3</code>, not published yet. Until it is, build Koloq from the
+<code>main</code> branch of <a href="https://github.com/koloq-lang/koloq">koloq-lang/koloq</a>, as its
+<a href="https://github.com/koloq-lang/koloq/blob/main/doc/BUILDING.md"><code>doc/BUILDING.md</code></a> says.
+Once it is published, KAM is built and checked with that build, the one named in
+<code>tests/koloq-build</code> of this repository; install it beside any other, without making it the
+default:</p>
+<pre><code class="language-sh"><span class="nf">curl</span> <span class="nb">-fsSL</span> https://koloq.org/install.sh <span class="o">|</span> <span class="nf">sh</span> <span class="nb">-s</span> <span class="nb">--</span> <span class="nb">--version</span> <span class="o">&lt;</span>build<span class="o">&gt;</span> <span class="nb">--no-use</span>
+<span class="nf">koloq</span> <span class="nb">--version</span>
+</code></pre>
+<p>Every command of this guide (<code>koloq</code>, <code>kqvm</code>) is that Koloq's, on your <code>PATH</code>.</p>
+<h2 id="the-code-of-this-guide">The code of this guide</h2>
+<p>Every block of Koloq in this guide is either a whole file that builds as it is written, or
+an excerpt of one of the example programs of the repository (<code>examples/</code>), which the build
+of the repository compiles. The output a page shows for a program is the output that
+program prints. The gate checks all of it:</p>
+<pre><code class="language-sh"><span class="nf">tests/run_checks.sh</span> guide
+</code></pre>
+<p><code>tests/guide/check_guide.sh</code> says how: an excerpt is marked in the page's source by a
+comment that names its file, and a block of output by a comment too.</p>
+</div>
+
+    </main>
+    <footer>
+      <div class="wrap">
+        <p>Copyright © 2026 Koloq contributors. MIT OR Apache-2.0. KAM 0.1.0 · <a href="https://github.com/koloq-lang/kam">Source on GitHub</a> · <a href="https://koloq.org/">Koloq</a></p>
+      </div>
+    </footer>
+    <script>
+      document.getElementById('theme').addEventListener('click', () => {
+        const root = document.documentElement;
+        const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        root.dataset.theme = dark ? 'light' : 'dark';
+        try { localStorage.setItem('theme', root.dataset.theme); } catch {}
+      });
+    </script>
+  </body>
+</html>

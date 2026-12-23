@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>(function(){try{var t=localStorage.getItem('theme');if(t!=='light'&&t!=='dark'){t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<meta name="search-root" content="../">
+<title>get — KAM Docs</title>
+<link rel="icon" type="image/svg+xml" href="../assets/kam_favicon.svg">
+<link rel="stylesheet" href="../assets/koloq_doc.css">
+<style>
+.kq-header { background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(12px); border-bottom: 1px solid #E2E8F0; }
+.kq-brand-logo { display: block; height: 28px; width: auto; max-height: 28px; flex-shrink: 0; }
+.kq-logo-light { display: block !important; }
+.kq-logo-dark { display: none !important; }
+:root[data-theme="dark"] .kq-header { background: rgba(11, 15, 25, 0.85); border-bottom: 1px solid #1E293B; }
+:root[data-theme="dark"] .kq-logo-light { display: none !important; }
+:root[data-theme="dark"] .kq-logo-dark { display: block !important; }
+</style>
+</head>
+<body>
+<button type="button" class="kq-theme-toggle" aria-label="Switch between the light and the dark theme" title="Light or dark" onclick="var r=document.documentElement,t=r.getAttribute('data-theme')==='dark'?'light':'dark';r.setAttribute('data-theme',t);try{localStorage.setItem('theme',t);}catch(e){}">◐</button>
+<header class="kq-header">
+  <div class="kq-header-inner">
+    <a href="../../../index.html" class="kq-brand" aria-label="KAM, the Koloq Actor Mesh">
+      <img src="../assets/kam_logo_light.svg" alt="KAM" class="kq-brand-logo kq-logo-light">
+      <img src="../assets/kam_logo_dark.svg" alt="KAM" class="kq-brand-logo kq-logo-dark">
+      <span class="kq-brand-pill">DOCS</span>
+    </a>
+    <div class="kq-header-right">
+      <div class="search-box">
+  <input id="search-input" type="search" placeholder="Search symbols… (⌘K)"
+         aria-label="Search symbols" autocomplete="off">
+  <ul id="search-results"></ul>
+</div>
+
+    </div>
+  </div>
+</header>
+<main>
+<nav class="breadcrumb"><a href="../../index.html">Documentation</a> › <a href="../index.html">kam</a> › <a href="../Bus/index.html">Bus</a> › get</nav>
+<h1><code class="kq-sig"><span class="kd">fn</span> <span class="nf">get</span><span class="o">&lt;</span><span class="n">I</span> <span class="ow">is</span> <span class="kd">actor</span> <span class="nc">interface</span><span class="o">&gt;</span><span class="p">(</span><span class="n">url</span> <span class="p">:</span> <span class="kt">string</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">I</span></code></h1>
+<p class="kq-lead">Makes a reference from an identity. It judges the kind of the name from the manifests, and fails on the URL itself only; in this version (see the class) it also raises at once what the first call would.</p>
+<section class="kq-doc-section kq-params-section"><h2>Parameters</h2><table class="kq-table kq-params-table"><thead><tr><th>Parameter</th><th>Description</th></tr></thead><tbody><tr><td class="kq-param-cell"><code>url</code></td><td class="kq-desc-cell"><p>The identity.</p>
+</td></tr></tbody></table></section>
+<section class="kq-doc-section kq-typeparams-section"><h2>Type parameters</h2><table class="kq-table kq-typeparams-table"><thead><tr><th>Type parameter</th><th>Description</th></tr></thead><tbody><tr><td class="kq-param-cell"><code>&lt;I&gt;</code></td><td class="kq-desc-cell"><p>The contract the reference is asked under.</p>
+</td></tr></tbody></table></section>
+<section class="kq-doc-section kq-returns-section"><h2>Returns</h2><div class="kq-returns-box"><span class="kq-returns-badge">↳ Returns</span><div class="kq-returns-desc"><p>The actor, as an <code>I</code>.</p>
+</div></div></section>
+<section class="kq-doc-section kq-throws-section"><h2>Throws</h2><ul class="kq-throws-list"><li class="kq-throw-item"><code class="kq-throw-type">InvalidUrlException</code><span class="kq-throw-desc">The URL is ill-formed.</span></li><li class="kq-throw-item"><code class="kq-throw-type">OtherBusException</code><span class="kq-throw-desc">The URL names another bus.</span></li><li class="kq-throw-item"><code class="kq-throw-type">WrongKindException</code><span class="kq-throw-desc"><code>get</code> does not apply to the kind of the name.</span></li><li class="kq-throw-item"><code class="kq-throw-type">UnknownNameException</code><span class="kq-throw-desc">No package declares the name, or it is of another namespace.</span></li><li class="kq-throw-item"><code class="kq-throw-type">UnknownIdentityException</code><span class="kq-throw-desc">Nobody holds the identity.</span></li><li class="kq-throw-item"><code class="kq-throw-type">NoNodeException</code><span class="kq-throw-desc">The name is on demand or an actor pool: no host makes its actors yet.</span></li><li class="kq-throw-item"><code class="kq-throw-type">ContractNotImplementedException</code><span class="kq-throw-desc">The actor's class does not implement <code>I</code>.</span></li></ul></section>
+<hr><span class="since">Source: <code>kam/src/bus.kq:218</code></span>
+</main>
+<footer class="kq-footer">
+  <div class="kq-footer-inner">
+    <span>KAM, the Koloq Actor Mesh</span>
+    <span class="kq-footer-dot">·</span>
+    <span>Official Documentation</span>
+  </div>
+</footer>
+<script src="../search.js"></script>
+</body>
+</html>

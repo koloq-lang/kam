@@ -1,0 +1,373 @@
+[
+  {
+    "id": "testing",
+    "name": "testing",
+    "kind": "module",
+    "summary": "The bench of the Koloq Actor Mesh (specification, 19.4; A.13 § 11), at tier 0: several programs of one user and the agent of their session, real processes on the machine of the test (the level N0 of the bench).",
+    "url": "testing.html"
+  },
+  {
+    "id": "Durations",
+    "name": "Durations",
+    "kind": "struct",
+    "summary": "The delays of a session of the bench: each is a parameter of the run.",
+    "url": "Durations.struct/index.html"
+  },
+  {
+    "id": "Durations::wait_ms",
+    "name": "wait_ms",
+    "kind": "field",
+    "summary": "",
+    "url": "Durations.struct/wait_ms.html"
+  },
+  {
+    "id": "Durations::idle_ms",
+    "name": "idle_ms",
+    "kind": "field",
+    "summary": "",
+    "url": "Durations.struct/idle_ms.html"
+  },
+  {
+    "id": "WaitException",
+    "name": "WaitException",
+    "kind": "class",
+    "summary": "A wait whose bound is past: the state it waited for did not come.",
+    "url": "WaitException/index.html"
+  },
+  {
+    "id": "WaitException::what",
+    "name": "what",
+    "kind": "field",
+    "summary": "What the test waited for.",
+    "url": "WaitException/what.html"
+  },
+  {
+    "id": "WaitException::waited_ms",
+    "name": "waited_ms",
+    "kind": "field",
+    "summary": "How long it waited, in milliseconds.",
+    "url": "WaitException/waited_ms.html"
+  },
+  {
+    "id": "durations",
+    "name": "durations",
+    "kind": "fn",
+    "summary": "The delays of a run: `KAM_TEST_WAIT` and `KAM_TEST_IDLE` when they are set (durations, such as `30s`), else 20 s for a wait and 5 s for the idle delay of the agent.",
+    "url": "durations.fn.html"
+  },
+  {
+    "id": "seed",
+    "name": "seed",
+    "kind": "fn",
+    "summary": "The seed of a run: `KAM_TEST_SEED` when it is set, else one drawn from the clock.",
+    "url": "seed.html"
+  },
+  {
+    "id": "wait_until",
+    "name": "wait_until",
+    "kind": "fn",
+    "summary": "Waits until `check` holds, `timeout_ms` at most: the test waits for a state, never for a delay (19.4, r. 2). The check is looked at once at once, then every 20 ms.",
+    "url": "wait_until.html"
+  },
+  {
+    "id": "mark_ready",
+    "name": "mark_ready",
+    "kind": "fn",
+    "summary": "Tells the session that started this program that it is ready: writes the file the session named for it (`KAM_TEST_READY`). A program started outside a session does nothing.",
+    "url": "mark_ready.html"
+  },
+  {
+    "id": "TestProgram",
+    "name": "TestProgram",
+    "kind": "class",
+    "summary": "A program the session started, a node of its own.",
+    "url": "TestProgram/index.html"
+  },
+  {
+    "id": "TestProgram::node",
+    "name": "node",
+    "kind": "field",
+    "summary": "Its node, its name in the session.",
+    "url": "TestProgram/node.html"
+  },
+  {
+    "id": "TestProgram::ready_file",
+    "name": "ready_file",
+    "kind": "field",
+    "summary": "The file it writes when it is ready (`mark_ready`).",
+    "url": "TestProgram/ready_file.html"
+  },
+  {
+    "id": "TestProgram::child",
+    "name": "child",
+    "kind": "field",
+    "summary": "Its process.",
+    "url": "TestProgram/child.html"
+  },
+  {
+    "id": "TestProgram::ended",
+    "name": "ended",
+    "kind": "field",
+    "summary": "Whether it was seen to end.",
+    "url": "TestProgram/ended.html"
+  },
+  {
+    "id": "TestProgram::pid",
+    "name": "pid",
+    "kind": "method",
+    "summary": "Its process number.",
+    "url": "TestProgram/pid.html"
+  },
+  {
+    "id": "TestProgram::ready",
+    "name": "ready",
+    "kind": "method",
+    "summary": "Whether it said it is ready.",
+    "url": "TestProgram/ready.html"
+  },
+  {
+    "id": "TestProgram::has_ended",
+    "name": "has_ended",
+    "kind": "method",
+    "summary": "Whether its process has ended; it is then reaped.",
+    "url": "TestProgram/has_ended.html"
+  },
+  {
+    "id": "TestProgram::kill",
+    "name": "kill",
+    "kind": "method",
+    "summary": "Kills it (`SIGKILL`; on Windows, `taskkill /F`), and reaps it.",
+    "url": "TestProgram/kill.html"
+  },
+  {
+    "id": "TestProgram::terminate",
+    "name": "terminate",
+    "kind": "method",
+    "summary": "Asks it to stop (`SIGTERM`), and waits until it has.",
+    "url": "TestProgram/terminate.html"
+  },
+  {
+    "id": "TestProgram::pause",
+    "name": "pause",
+    "kind": "method",
+    "summary": "Freezes it (`SIGSTOP`): the process is there and does nothing (19.4, r. 3). Not on Windows.",
+    "url": "TestProgram/pause.html"
+  },
+  {
+    "id": "TestProgram::resume",
+    "name": "resume",
+    "kind": "method",
+    "summary": "Lets a frozen program go on (`SIGCONT`).",
+    "url": "TestProgram/resume.html"
+  },
+  {
+    "id": "TestSession",
+    "name": "TestSession",
+    "kind": "class",
+    "summary": "A session of the bench: a directory of its own, the programs started in it, its agent, its seed and its delays. A session is stopped by `stop`, which ends what it started.",
+    "url": "TestSession/index.html"
+  },
+  {
+    "id": "TestSession::dir",
+    "name": "dir",
+    "kind": "method",
+    "summary": "The directory of the session (`KAM_SESSION_DIR`).",
+    "url": "TestSession/dir.html"
+  },
+  {
+    "id": "TestSession::agent_file",
+    "name": "agent_file",
+    "kind": "method",
+    "summary": "The file of its agent (`KAM_AGENT_FILE`), written with the idle delay of the session.",
+    "url": "TestSession/agent_file.html"
+  },
+  {
+    "id": "TestSession::seed",
+    "name": "seed",
+    "kind": "method",
+    "summary": "The seed the session draws from.",
+    "url": "TestSession/seed.html"
+  },
+  {
+    "id": "TestSession::durations",
+    "name": "durations",
+    "kind": "method",
+    "summary": "The delays of the session.",
+    "url": "TestSession/durations.html"
+  },
+  {
+    "id": "TestSession::draw",
+    "name": "draw",
+    "kind": "method",
+    "summary": "A number drawn from the seed, in [0, bound).",
+    "url": "TestSession/draw.html"
+  },
+  {
+    "id": "TestSession::pick",
+    "name": "pick",
+    "kind": "method",
+    "summary": "An element of `items`, drawn from the seed.",
+    "url": "TestSession/pick.html"
+  },
+  {
+    "id": "TestSession::use_agent",
+    "name": "use_agent",
+    "kind": "method",
+    "summary": "The agent the programs of the session start: a `.kqx`, run as the node `kamagent`, or a command (`KAM_AGENT`). By default, the agent built beside the program that starts it.",
+    "url": "TestSession/use_agent.html"
+  },
+  {
+    "id": "TestSession::use_program",
+    "name": "use_program",
+    "kind": "method",
+    "summary": "The program the session starts by default: this program, which plays every part, by its arguments.",
+    "url": "TestSession/use_program.html"
+  },
+  {
+    "id": "TestSession::with_env",
+    "name": "with_env",
+    "kind": "method",
+    "summary": "Gives `cmd` the environment of the session.",
+    "url": "TestSession/with_env.html"
+  },
+  {
+    "id": "TestSession::command",
+    "name": "command",
+    "kind": "method",
+    "summary": "The command of a part: the program, as the node `node`, with `args`.",
+    "url": "TestSession/command.html"
+  },
+  {
+    "id": "TestSession::start",
+    "name": "start",
+    "kind": "method",
+    "summary": "Starts a program of the session, as the node `node`: this program (or the one of `use_program`) with `args`. It runs until it ends, or until the session stops it; what it prints is not kept.",
+    "url": "TestSession/start.html"
+  },
+  {
+    "id": "TestSession::start_kqx",
+    "name": "start_kqx",
+    "kind": "method",
+    "summary": "Starts `kqx`, a program, as the node `node` of the session.",
+    "url": "TestSession/start_kqx.html"
+  },
+  {
+    "id": "TestSession::run",
+    "name": "run",
+    "kind": "method",
+    "summary": "Runs a program of the session to its end, as the node `node`, and gives what it printed; beyond the bound of a wait it is killed.",
+    "url": "TestSession/run.html"
+  },
+  {
+    "id": "TestSession::part",
+    "name": "part",
+    "kind": "method",
+    "summary": "A program the session started, by its node.",
+    "url": "TestSession/part.html"
+  },
+  {
+    "id": "TestSession::wait_ready",
+    "name": "wait_ready",
+    "kind": "method",
+    "summary": "Waits until the program `node` says it is ready (`mark_ready`).",
+    "url": "TestSession/wait_ready.html"
+  },
+  {
+    "id": "TestSession::kill",
+    "name": "kill",
+    "kind": "method",
+    "summary": "Kills the program `node` (`SIGKILL`).",
+    "url": "TestSession/kill.html"
+  },
+  {
+    "id": "TestSession::pause",
+    "name": "pause",
+    "kind": "method",
+    "summary": "Freezes the program `node` (`SIGSTOP`), until `resume`.",
+    "url": "TestSession/pause.html"
+  },
+  {
+    "id": "TestSession::resume",
+    "name": "resume",
+    "kind": "method",
+    "summary": "Lets the frozen program `node` go on.",
+    "url": "TestSession/resume.html"
+  },
+  {
+    "id": "TestSession::agent_pid",
+    "name": "agent_pid",
+    "kind": "method",
+    "summary": "The process number of the agent of the session, as its process file says it; 0 when none runs.",
+    "url": "TestSession/agent_pid.html"
+  },
+  {
+    "id": "TestSession::agent_listens",
+    "name": "agent_listens",
+    "kind": "method",
+    "summary": "Whether an agent listens in the session: its socket is there.",
+    "url": "TestSession/agent_listens.html"
+  },
+  {
+    "id": "TestSession::kill_agent",
+    "name": "kill_agent",
+    "kind": "method",
+    "summary": "Kills the agent of the session (`SIGKILL`), when one runs.",
+    "url": "TestSession/kill_agent.html"
+  },
+  {
+    "id": "TestSession::pause_agent",
+    "name": "pause_agent",
+    "kind": "method",
+    "summary": "Freezes the agent of the session (`SIGSTOP`), until `resume_agent`. Not on Windows.",
+    "url": "TestSession/pause_agent.html"
+  },
+  {
+    "id": "TestSession::resume_agent",
+    "name": "resume_agent",
+    "kind": "method",
+    "summary": "Lets the frozen agent go on (`SIGCONT`).",
+    "url": "TestSession/resume_agent.html"
+  },
+  {
+    "id": "TestSession::enter",
+    "name": "enter",
+    "kind": "method",
+    "summary": "Gives this program the environment of the session, so that `kam.open()` joins its bus. A program joins the bus of one session: the first it opens.",
+    "url": "TestSession/enter.html"
+  },
+  {
+    "id": "TestSession::bus",
+    "name": "bus",
+    "kind": "method",
+    "summary": "The bus of the session, joined by this program: it must be a node (`kqvm --host --node NAME`). The first program that opens it starts the agent.",
+    "url": "TestSession/bus.html"
+  },
+  {
+    "id": "TestSession::wait_until",
+    "name": "wait_until",
+    "kind": "method",
+    "summary": "Waits until `check` holds, within the bound of the session's waits.",
+    "url": "TestSession/wait_until.html"
+  },
+  {
+    "id": "TestSession::stop",
+    "name": "stop",
+    "kind": "method",
+    "summary": "Stops the session: kills the programs it started that still run, a node started again included, then the agent, and removes its directory.",
+    "url": "TestSession/stop.html"
+  },
+  {
+    "id": "session",
+    "name": "session",
+    "kind": "fn",
+    "summary": "A session of the bench, under the seed and the delays of the run (`seed()`, `durations()`).",
+    "url": "session.html"
+  },
+  {
+    "id": "session",
+    "name": "session",
+    "kind": "fn",
+    "summary": "A session of the bench, under a seed and delays the test gives.",
+    "url": "session.html"
+  }
+]
