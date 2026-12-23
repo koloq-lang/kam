@@ -6,3 +6,9 @@ members = ["compat/metrics", "kam", "kamagent", "kam-bench", "examples/*"]
 # published build the gate installs and uses (b37 = 1.0.0-rc.2).
 [toolchain]
 required = ">=1.0.0-rc.2"
+
+# The libraries that a published package of the mesh (kam, examples/kitchen) takes by git, as
+# a package outside the repository does: here, the sources of this tree.
+[patch]
+kam = { path = "kam" }
+metrics = { path = "compat/metrics" }

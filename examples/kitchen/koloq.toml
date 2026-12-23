@@ -7,7 +7,9 @@ authors = ["Koloq contributors"]
 targets = ["kqs"]
 
 [dependencies]
-kam = { path = "../../kam" }
+# By git, as the bakery of a user takes kitchen (its README); the workspace root patches it
+# to kam/.
+kam = { git = "https://github.com/koloq-lang/kam", branch = "main", subdir = "kam" }
 
 [resolution]
 allow_global_libs = false

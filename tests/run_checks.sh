@@ -21,6 +21,10 @@
 #   guide      the code of the guide (doc/guide): every block of Koloq builds, every excerpt
 #              is in its example, every output shown is what the program prints
 #   smoke      the programs run (the examples session, bakery and hello-bus included), and print what they must
+#   consumer   a package outside the repository, as a user writes it, takes kam and kitchen
+#              by git (this repository, by file://, at the commit HEAD: what is not
+#              committed is not seen), builds and prints kam's version: a path that leaves
+#              the subdirectory of a published package fails here
 #   bench      kam-bench local: the scenarios of the bench at the level N0 (S01, S02, S07),
 #              each a session of programs and their agent on this machine; its report goes
 #              to ${KAM_BENCH_REPORTS:-${KOLOQ_HOME:-~/.koloq}/kam/bench}, with the seed
@@ -38,7 +42,7 @@
 #########################################################################################
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-STAGES=(toolchain build test guide smoke bench doc site licenses commits)
+STAGES=(toolchain build test guide smoke consumer bench doc site licenses commits)
 IDENTITY="Koloq contributors <noreply@koloq.org>"
 
 KOLOQ_BUILD="$(tr -d ' \t\r\n' < "$REPO/tests/koloq-build")"
@@ -48,7 +52,7 @@ while [ $# -gt 0 ]; do
         --list) printf '%s\n' "${STAGES[@]}"; exit 0 ;;
         --koloq) [ $# -ge 2 ] || { echo "run_checks: --koloq needs a build, such as b37" >&2; exit 2; }
                  KOLOQ_BUILD="$2"; shift ;;
-        -h|--help) sed -n '5,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '5,41p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*) echo "run_checks: unknown option $1" >&2; exit 2 ;;
         *) found=0
            for s in "${STAGES[@]}"; do [ "$s" = "$1" ] && found=1; done
@@ -256,6 +260,60 @@ stage_smoke() {
     smoke_session || rc=1
     smoke_bakery || rc=1
     smoke_hello_bus || rc=1
+    return $rc
+}
+
+stage_consumer() {
+    local work url rev version out rc=0
+    if ! rev="$(git -C "$REPO" rev-parse -q --verify HEAD)"; then
+        echo "consumer: no commit yet"
+        return 1
+    fi
+    work="$(mktemp -d "${TMPDIR:-/tmp}/kam-consumer.XXXXXX")"
+    url="file://$REPO"
+    version="$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$REPO/kam/koloq.toml" | head -1)"
+    mkdir -p "$work/app/src"
+    # kitchen depends on kam by git, on the public repository: [patch] takes kam from this
+    # commit instead, by git as well. kam's own dependencies are left as it writes them (metrics
+    # comes from the public repository): a patch of them would hide the fault this stage is for.
+    cat > "$work/app/koloq.toml" <<EOT
+[package]
+name = "app"
+version = "0.1.0"
+targets = ["kqx"]
+
+[dependencies]
+kam = { git = "$url", rev = "$rev", subdir = "kam" }
+kitchen = { git = "$url", rev = "$rev", subdir = "examples/kitchen" }
+
+[patch]
+kam = { git = "$url", rev = "$rev", subdir = "kam" }
+
+[resolution]
+allow_global_libs = false
+EOT
+    cat > "$work/app/src/main.kq" <<'EOT'
+program app
+
+import io
+import kam
+import kitchen
+
+fn main() {
+    io.println("kam " + kam.version())
+}
+EOT
+    if ! (cd "$work/app" && koloq build >"$work/build.out" 2>&1); then
+        echo "consumer: FAILED: a package that takes kam and kitchen by git does not build"
+        cat "$work/build.out"
+        rc=1
+    elif ! out="$(cd "$work/app" && koloq run 2>"$work/run.err")" || [ "$out" != "kam $version" ]; then
+        echo "consumer: FAILED: it prints '$out', not 'kam $version'"
+        rc=1
+    else
+        echo "consumer: a package outside the repository takes kam and kitchen by git (${rev:0:7}) and prints kam $version"
+    fi
+    rm -rf "$work"
     return $rc
 }
 

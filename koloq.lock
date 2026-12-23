@@ -37,7 +37,7 @@ name = "kam"
 version = "0.1.0"
 source = "path+kam"
 resolved = "kam"
-checksum = "kqsum2:39e18906e7f3a505492e7bf33433c38d9335294dd0d7d32db1858f0dfcacfdb2"
+checksum = "kqsum2:8de4662f5921fd5687be1e7c3334201ec01c45cf148faa4c709ca65623ae2980"
 dependencies = [
     "metrics 1.0.0",
 ]
@@ -67,7 +67,7 @@ name = "kitchen"
 version = "0.1.0"
 source = "path+examples/kitchen"
 resolved = "examples/kitchen"
-checksum = "kqsum2:055e6c8db70776b3182507a07c0f42f5ff47cb55bfd66e75e7622a29ca949a51"
+checksum = "kqsum2:c7f91cd04a9b703daa10ce6bd938db64b81559995e192c569399acff2294526b"
 dependencies = [
     "kam 0.1.0",
 ]

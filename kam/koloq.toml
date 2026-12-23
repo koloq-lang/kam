@@ -7,7 +7,9 @@ authors = ["Koloq contributors"]
 targets = ["kqs"]
 
 [dependencies]
-metrics = { path = "../compat/metrics" }
+# By git, as a package that depends on kam takes it: a path would leave the subdirectory kam,
+# which is all such a package has. The workspace root patches it to compat/metrics.
+metrics = { git = "https://github.com/koloq-lang/kam", branch = "main", subdir = "compat/metrics" }
 
 [resolution]
 allow_global_libs = false

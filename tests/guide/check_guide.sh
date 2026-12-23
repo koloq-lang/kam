@@ -244,6 +244,9 @@ done < "$BLOCKS/index"
 # ---- The build of every block, at once ----------------------------------------------------
 if [ ${#members[@]} -gt 0 ]; then
     (IFS=,; printf '[workspace]\nmembers = [%s]\n' "${members[*]}") > "$WS/koloq.toml"
+    # The libraries kitchen and kam take by git, from the sources of this tree, as the
+    # repository's own root does.
+    printf '\n[patch]\nkam = { path = "%s/kam" }\nmetrics = { path = "%s/compat/metrics" }\n' "$REPO_TOOLS" "$REPO_TOOLS" >> "$WS/koloq.toml"
     if ! (cd "$WS" && koloq build) > "$WORK/build.out" 2>&1; then
         # The errors, at their page and line of the guide.
         awk -v ws="$WS/" '
