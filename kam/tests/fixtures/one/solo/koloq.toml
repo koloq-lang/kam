@@ -1,0 +1,8 @@
+[package]
+name = "solo"
+version = "1.0.0"
+
+[[bus.actor]]
+name = "cart"
+class = "Basket"
+kind = "group"

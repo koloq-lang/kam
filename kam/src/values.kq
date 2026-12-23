@@ -1,0 +1,85 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// The values of the module (specification, A.13 § 3): the caller of a message, what the
+// directory says of a name, a page of a list.
+module kam
+
+/#
+The sort of a caller (7.6, r. 13 bis).
+@since 0.1
+#/
+export enum CallerKind {
+    /# An actor. #/
+    ACTOR = 1,
+    /# A program without a published actor: its main program, a tool, a test. #/
+    PROGRAM = 2,
+    /# An external client, through a bridge or an entry. #/
+    CLIENT = 3,
+    /# An operator. #/
+    OPERATOR = 4,
+    /# The runtime itself: a timer, a watch's notice, a signal of the bus. #/
+    RUNTIME = 5
+}
+
+/#
+The caller of a message: the code that sends it, the place it leaves from, and whom it acts
+for (7.6, r. 13, 14). The runtime establishes it; nobody makes one up nor changes it. The
+roles are not in it. A field that does not apply is empty.
+@since 0.1
+#/
+export struct Caller {
+    /# Its sort. #/
+    kind : enum CallerKind,
+    /# The package of the code that sends; empty for a client or an operator. #/
+    package : string,
+    /# The application of that package, `"<namespace>/<application>"`; empty outside any. #/
+    application : string,
+    /# The signer of that package. #/
+    signer : string,
+    /# Its trust level: `"trusted"`, `"limited"`, `"isolated"`. #/
+    level : string,
+    /# The namespace of the sender. #/
+    namespace : string,
+    /# The node the message leaves from. #/
+    node : string,
+    /# The absolute URL of the actor that sends; empty without one, or for a private actor. #/
+    actor : string,
+    /# A client or an operator: the subject of its token, or the user of the system. #/
+    principal : string,
+    /# The end user, when there is one. #/
+    user : string,
+    /# The namespace of that end user; empty without one. #/
+    user_namespace : string
+}
+
+/#
+What the directory says of a published name (2.3, r. 18 to 21).
+@since 0.1
+#/
+export struct NameInfo {
+    /# The published name, without `kam:`. #/
+    name : string,
+    /# Its kind: `"single"`, `"group"`, `"on-demand"`, `"private"` or `"actor-pool"`. #/
+    kind : string,
+    /# The contracts its actors hold, each qualified by its module. #/
+    contracts : array<string>,
+    /# The package that declares it. #/
+    package : string,
+    /# Whether its actors are nomads: the package has a table `[mesh]`. #/
+    nomad : bool,
+    /# The roles a call to it really requires. #/
+    roles : array<string>
+}
+
+/#
+A page of a list: its items, and `next`, the value to give as `after` for the page that
+follows -- empty at the last page.
+@since 0.1
+#/
+export struct Page<T> {
+    /# The items of the page. #/
+    items : array<T>,
+    /# What to give as `after` for the next page; empty at the last one. #/
+    next : string
+}

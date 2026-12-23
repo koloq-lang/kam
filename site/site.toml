@@ -1,0 +1,12 @@
+# The site of KAM: what site/build_site.kq takes from here (the rest comes from the
+# repository: the guide in doc/guide, the examples, the reference that koloq doc makes).
+[site]
+# Its address: the canonical address of each page.
+url = "https://koloq-lang.github.io/kam/"
+# The repository the library is taken from, the tag of the version published (the one a
+# user writes in `kam = { git, tag, subdir }`: the examples, the guide, the install page
+# and tests/manifests read it here) and the branch its pages link to.
+repository = "https://github.com/koloq-lang/kam"
+tag = "v0.1.0"
+release = "main"
+koloq = "https://koloq.org/"

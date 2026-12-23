@@ -1,0 +1,6 @@
+# A file of the agent with a key it does not know: refused with its line.
+[agent]
+mode = "session"
+
+[session]
+idel = "5min"

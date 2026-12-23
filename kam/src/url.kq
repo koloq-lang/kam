@@ -1,0 +1,386 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// The actor URL (specification, 3.2): its three forms, its grammar, and the functions that
+// build one. An URL is read once into an `ActorUrl`, whose key is decoded; it is written
+// back in one way only, so that two URLs of one actor give the same text (3.2, r. 15).
+module kam
+
+import text
+import unicode
+
+/# The scheme of an actor URL. #/
+const SCHEME : string = "kam:"
+/# The longest published name, in characters. #/
+const NAME_MAX : int32 = 128
+/# The longest namespace, and the longest label of a bus name, in characters. #/
+const SEGMENT_MAX : int32 = 63
+/# The longest bus name, in characters. #/
+const BUS_NAME_MAX : int32 = 253
+/# The longest key, in bytes of UTF-8, decoded. #/
+const KEY_MAX : int32 = 512
+
+/#
+An actor URL, read. `bus` is empty unless the URL is absolute, `space` unless it names its
+namespace; `key` is decoded, and empty without a key (`has_key` tells a single name's empty
+instance key from a name alone only with the kind of the name).
+#/
+struct ActorUrl {
+    bus : string,
+    space : string,
+    name : string,
+    key : string,
+    has_key : bool
+}
+
+fn invalid_url(url : string, reason : string) -> InvalidUrlException {
+    return InvalidUrlException("the actor URL '{url}' is invalid: {reason}", url, "", reason)
+}
+
+fn is_lower(b : uint8) -> bool {
+    return b >= 97 and b <= 122
+}
+
+fn is_digit(b : uint8) -> bool {
+    return b >= 48 and b <= 57
+}
+
+fn is_upper(b : uint8) -> bool {
+    return b >= 65 and b <= 90
+}
+
+/# An unreserved character of RFC 3986: a letter, a digit, `-`, `.`, `_` or `~`. #/
+fn is_unreserved(b : uint8) -> bool {
+    return is_lower(b) or is_upper(b) or is_digit(b) or b == 45 or b == 46 or b == 95 or b == 126
+}
+
+fn hex_value(b : uint8) -> int32 {
+    if is_digit(b) { return cast<int32>(b) - 48 }
+    if b >= 65 and b <= 70 { return cast<int32>(b) - 55 }
+    if b >= 97 and b <= 102 { return cast<int32>(b) - 87 }
+    return -1
+}
+
+/#
+Why `segment` is not a segment of a name -- a lowercase ASCII letter, then lowercase letters,
+digits, `_` and `-` --, or the empty string when it is one.
+#/
+fn segment_fault(segment : string) -> string {
+    val bytes : array<uint8> = segment.encode_utf8()
+    if bytes.len() == 0 {
+        return "an empty segment"
+    }
+    if not is_lower(bytes[0]) {
+        return "the segment '{segment}' does not start with a lowercase ASCII letter"
+    }
+    for var b in bytes {
+        if is_upper(b) {
+            return "the segment '{segment}' has an uppercase letter"
+        }
+        if not (is_lower(b) or is_digit(b) or b == 95 or b == 45) {
+            return "the segment '{segment}' has a character that is not a lowercase ASCII letter, a digit, '_' or '-'"
+        }
+    }
+    return ""
+}
+
+/# Why `name` is not a published name (3.2, r. 11 bis), or the empty string when it is one. #/
+fn name_fault(name : string) -> string {
+    if name.len() == 0 {
+        return "the name is empty"
+    }
+    if name.len() > NAME_MAX {
+        return "the name has more than {NAME_MAX} characters"
+    }
+    for var segment in name.split(".") {
+        val fault : string = segment_fault(segment)
+        if fault != "" {
+            return "in the name, " + fault
+        }
+    }
+    return ""
+}
+
+/# Why `space` is not a namespace (3.2, r. 11 octies), or the empty string when it is one. #/
+fn space_fault(space : string) -> string {
+    if space.len() > SEGMENT_MAX {
+        return "the namespace has more than {SEGMENT_MAX} characters"
+    }
+    val fault : string = segment_fault(space)
+    if fault != "" {
+        return "in the namespace, " + fault
+    }
+    return ""
+}
+
+/# Why `bus` is not the name of a bus (3.2, r. 6 bis), or the empty string when it is one. #/
+fn bus_name_fault(bus : string) -> string {
+    if bus.len() == 0 {
+        return "the name of the bus is empty"
+    }
+    if bus.len() > BUS_NAME_MAX {
+        return "the name of the bus has more than {BUS_NAME_MAX} characters"
+    }
+    for var label in bus.split(".") {
+        val bytes : array<uint8> = label.encode_utf8()
+        if bytes.len() == 0 {
+            return "the name of the bus has an empty label"
+        }
+        if bytes.len() > SEGMENT_MAX {
+            return "a label of the name of the bus has more than {SEGMENT_MAX} characters"
+        }
+        for var b in bytes {
+            if not (is_lower(b) or is_upper(b) or is_digit(b) or b == 45) {
+                return "the name of the bus has a character that is not an ASCII letter, a digit, '-' or '.'"
+            }
+        }
+        if bytes[0] == 45 or bytes[bytes.len() - 1] == 45 {
+            return "a label of the name of the bus starts or ends with '-'"
+        }
+    }
+    return ""
+}
+
+/#
+Why `key` is not an instance key (3.2, r. 11 ter to 11 sexies bis) -- empty, over 512 bytes,
+not in the form NFC, or holding a character Unicode has not assigned --, or the empty string
+when it is one.
+#/
+fn key_fault(key : string) -> string {
+    val size : int32 = key.encode_utf8().len()
+    if size == 0 {
+        return "the key is empty"
+    }
+    if size > KEY_MAX {
+        return "the key has more than {KEY_MAX} bytes"
+    }
+    if not unicode.is_normalized(unicode.NormalizationForm.NFC, key) {
+        return "the key is not in the form NFC"
+    }
+    for var cp in unicode.code_points(key) {
+        if unicode.category(cp) == "Cn" {
+            return "the key has a character Unicode has not assigned"
+        }
+    }
+    return ""
+}
+
+/# The key as an URL writes it: UTF-8, every byte that is not unreserved as `%XX`. #/
+fn encode_key(key : string) -> string {
+    if key == "." {
+        return "%2E"
+    }
+    if key == ".." {
+        return "%2E%2E"
+    }
+    val digits : string = "0123456789ABCDEF"
+    var out : text.StringBuilder = text.StringBuilder()
+    for var b in key.encode_utf8() {
+        if is_unreserved(b) {
+            var one : array<uint8> = [b]
+            out.append(one.from_utf8())
+        } else {
+            val high : int32 = cast<int32>(b) / 16
+            val low : int32 = cast<int32>(b) % 16
+            out.append("%")
+            out.append(digits[high:high + 1])
+            out.append(digits[low:low + 1])
+        }
+    }
+    return out.to_string()
+}
+
+/# The key an URL wrote as `written`, decoded and checked; `url` is the whole URL, for the error. #/
+fn decode_key(url : string, written : string) -> string {
+    if written == "" {
+        throw invalid_url(url, "the key is empty")
+    }
+    if written == "." or written == ".." {
+        throw invalid_url(url, "the key '{written}' is not escaped: kam.url writes it")
+    }
+    val bytes : array<uint8> = written.encode_utf8()
+    var decoded : array<uint8> = []
+    var i : int32 = 0
+    while i < bytes.len() {
+        val b : uint8 = bytes[i]
+        if b == 37 {
+            var high : int32 = -1
+            var low : int32 = -1
+            if i + 2 < bytes.len() {
+                high = hex_value(bytes[i + 1])
+                low = hex_value(bytes[i + 2])
+            }
+            if high < 0 or low < 0 {
+                throw invalid_url(url, "the key has a '%' that two hexadecimal digits do not follow")
+            }
+            decoded.append(cast<uint8>(high * 16 + low))
+            i += 3
+        } else if b == 47 {
+            throw invalid_url(url, "more segments than a namespace, a name and a key: a '/' of a key is written %2F")
+        } else if is_unreserved(b) {
+            decoded.append(b)
+            i += 1
+        } else {
+            throw invalid_url(url, "the key has a character that is neither unreserved nor escaped as %XX")
+        }
+    }
+    if not decoded.is_valid_utf8() {
+        throw invalid_url(url, "the key is not UTF-8")
+    }
+    val key : string = decoded.from_utf8()
+    val fault : string = key_fault(key)
+    if fault != "" {
+        throw invalid_url(url, fault)
+    }
+    return key
+}
+
+/#
+Reads an actor URL in one of its three forms (3.2, r. 1).
+@throws InvalidUrlException  When it is outside the grammar; its `reason` says which rule.
+#/
+fn parse_url(url : string) -> struct ActorUrl {
+    if not url.starts_with(SCHEME) {
+        throw invalid_url(url, "it does not start with '{SCHEME}'")
+    }
+    var parsed : struct ActorUrl = { bus: "", space: "", name: "", key: "", has_key: false }
+    var rest : string = url.substring(SCHEME.len(), url.len())
+    var with_space : bool = false
+    if rest.starts_with("//") {
+        rest = rest.substring(2, rest.len())
+        val cut : int32 = rest.find("/")
+        if cut < 0 {
+            throw invalid_url(url, "an absolute URL names a bus, a namespace and a name")
+        }
+        val bus : string = rest.substring(0, cut)
+        val fault : string = bus_name_fault(bus)
+        if fault != "" {
+            throw invalid_url(url, fault)
+        }
+        parsed.bus = bus.lower()
+        rest = rest.substring(cut + 1, rest.len())
+        with_space = true
+    } else if rest.starts_with("/") {
+        rest = rest.substring(1, rest.len())
+        with_space = true
+    }
+    if with_space {
+        val cut : int32 = rest.find("/")
+        if cut < 0 {
+            throw invalid_url(url, "an URL that starts with '/' names a namespace, then a name")
+        }
+        parsed.space = rest.substring(0, cut)
+        val fault : string = space_fault(parsed.space)
+        if fault != "" {
+            throw invalid_url(url, fault)
+        }
+        rest = rest.substring(cut + 1, rest.len())
+    }
+    val cut : int32 = rest.find("/")
+    if cut < 0 {
+        parsed.name = rest
+    } else {
+        parsed.name = rest.substring(0, cut)
+        parsed.key = decode_key(url, rest.substring(cut + 1, rest.len()))
+        parsed.has_key = true
+    }
+    val fault : string = name_fault(parsed.name)
+    if fault != "" {
+        throw invalid_url(url, fault)
+    }
+    return parsed
+}
+
+/# The absolute URL of a name and a key of a namespace of a bus; `key` empty: without a key. #/
+fn absolute_url(bus : string, space : string, name : string, key : string) -> string {
+    var url : string = "kam://{bus}/{space}/{name}"
+    if key != "" {
+        url = url + "/" + encode_key(key)
+    }
+    return url
+}
+
+fn checked_name(name : string) -> string {
+    val fault : string = name_fault(name)
+    if fault != "" {
+        throw InvalidUrlException("'{name}' is not a published name: {fault}", name, "", fault)
+    }
+    return name
+}
+
+fn checked_space(space : string) -> string {
+    val fault : string = space_fault(space)
+    if fault != "" {
+        throw InvalidUrlException("'{space}' is not a namespace: {fault}", space, "", fault)
+    }
+    return space
+}
+
+/# The key in the form NFC, escaped for an URL. #/
+fn written_key(key : string) -> string {
+    val normal : string = unicode.normalize(unicode.NormalizationForm.NFC, key)
+    val fault : string = key_fault(normal)
+    if fault != "" {
+        throw InvalidUrlException("this is not an instance key: {fault}", "", "", fault)
+    }
+    return encode_key(normal)
+}
+
+/#
+Builds the URL of an actor of the caller's namespace, from its published name and its key.
+The URL is relative (`kam:cart/ada%40acme.com`): it names an actor of the bus that reads it.
+The key is put in the form NFC, then escaped: an URL is never made by joining strings.
+@param name  The published name, as the manifest declares it.
+@param key   The instance key: any text, not empty, of 512 bytes of UTF-8 at most.
+@returns     The URL.
+@throws InvalidUrlException  When the name or the key is outside the grammar.
+@example
+    test.assert_eq<string>(kam.url("doc", "acme/2026"), "kam:doc/acme%2F2026")
+@since 0.1
+#/
+export fn url(name : string, key : string) -> string {
+    return SCHEME + checked_name(name) + "/" + written_key(key)
+}
+
+/#
+Builds the URL without a key of a name of the caller's namespace: a single actor, or the
+name itself (a group, for `instances` and `count`).
+@param name  The published name.
+@returns     The URL.
+@throws InvalidUrlException  When the name is outside the grammar.
+@example
+    test.assert_eq<string>(kam.url("media.player"), "kam:media.player")
+@since 0.1
+#/
+export fn url(name : string) -> string {
+    return SCHEME + checked_name(name)
+}
+
+/#
+Builds the URL of an actor of another namespace of the bus (`kam:/shop2/cart/ada`).
+@param space  The namespace.
+@param name   The published name.
+@param key    The instance key.
+@returns      The URL.
+@throws InvalidUrlException  When the namespace, the name or the key is outside the grammar.
+@example
+    test.assert_eq<string>(kam.url_in("shop2", "cart", "ada"), "kam:/shop2/cart/ada")
+@since 0.1
+#/
+export fn url_in(space : string, name : string, key : string) -> string {
+    return SCHEME + "/" + checked_space(space) + "/" + checked_name(name) + "/" + written_key(key)
+}
+
+/#
+Builds the URL without a key of a name of another namespace of the bus.
+@param space  The namespace.
+@param name   The published name.
+@returns      The URL.
+@throws InvalidUrlException  When the namespace or the name is outside the grammar.
+@example
+    test.assert_eq<string>(kam.url_in("ops", "audit"), "kam:/ops/audit")
+@since 0.1
+#/
+export fn url_in(space : string, name : string) -> string {
+    return SCHEME + "/" + checked_space(space) + "/" + checked_name(name)
+}

@@ -1,0 +1,231 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// What the module asks of the runtime, in one place. This version is built with a Koloq that
+// has no native for the mesh yet: each function below does, with what Koloq 1.0.0-rc.2 gives,
+// what a native of the virtual machine will do in its place. Nothing else of the module
+// depends on how they do it.
+//
+//   - the manifests of the program's packages: read from their resources, where a package
+//     deploys its own `koloq.toml` (`[resources] dir = ".", include = ["/koloq.toml"]`), until
+//     the build gives the program its manifest;
+//   - the call identifier of the message being handled, and its trace context: kept in the
+//     call context of Koloq (`lang.actor.context_*`), which is per message and follows the
+//     calls a handling makes;
+//   - the directory of the bus of the process: the names of `lang.actor`, an identity under
+//     its absolute URL; an actor of the bus of a session is named so too in its program;
+//   - the node the program is (`runtime_node`, in link.kq): read from the refusal of a link
+//     the program makes to itself, until a native gives the name of `--node`; the measures
+//     and the journal name it by `runtime_node_label`, `<host>:<pid>` when it is no node.
+module kam
+
+import crypto
+import encoding.codecs
+import fs
+import lang.actor
+import os
+import resources
+import sys
+
+/# The key of the call context that keeps the call identifier of the message being handled. #/
+const CONTEXT_MESSAGE_ID : string = "kam.message-id"
+/# The key of the call context that carries the W3C `traceparent` of the trace under way. #/
+const CONTEXT_TRACEPARENT : string = "kam.traceparent"
+/# What `CONTEXT_MESSAGE_ID` holds when the message has no identifier drawn yet. #/
+const NO_MESSAGE_ID : string = "-"
+
+/# 128 bits from the system's generator, as 32 lowercase hexadecimal digits (2.11, r. 5). #/
+fn random_id() -> string {
+    return encoding.codecs.hex_encode(crypto.random_bytes(16))
+}
+
+/#
+Forgets the call identifier a message inherited from the one that sent it: an identifier is
+never inherited (2.11, r. 12). Called before each message of a `BusActor`.
+#/
+fn runtime_begin_message() {
+    if lang.actor.context_has(CONTEXT_MESSAGE_ID) {
+        lang.actor.context_set(CONTEXT_MESSAGE_ID, NO_MESSAGE_ID)
+    }
+}
+
+/#
+The call identifier of the message the actor of mark `owner` handles: drawn at its first
+reading, the same until the message ends.
+#/
+fn runtime_message_id(owner : string) -> string {
+    val kept : string = lang.actor.context_get(CONTEXT_MESSAGE_ID, NO_MESSAGE_ID)
+    val prefix : string = owner + ":"
+    if kept.starts_with(prefix) {
+        return kept.substring(prefix.len(), kept.len())
+    }
+    val id : string = random_id()
+    lang.actor.context_set(CONTEXT_MESSAGE_ID, prefix + id)
+    return id
+}
+
+fn is_lower_hex(s : string) -> bool {
+    for var b in s.bytes() {
+        if not ((b >= 48 and b <= 57) or (b >= 97 and b <= 102)) {
+            return false
+        }
+    }
+    return true
+}
+
+/#
+The identifier of the trace of the message being handled: the second field of its
+`traceparent` (W3C Trace Context), or the empty string outside a trace. An ill-formed
+`traceparent` is ignored, never refused (2.11, r. 21).
+#/
+fn runtime_trace_id() -> string {
+    val parent : string = lang.actor.context_get(CONTEXT_TRACEPARENT, "")
+    val fields : array<string> = parent.split("-")
+    if fields.len() != 4 {
+        return ""
+    }
+    val id : string = fields[1]
+    if fields[0].len() != 2 or id.len() != 32 or fields[2].len() != 16 or fields[3].len() != 2 {
+        return ""
+    }
+    if not (is_lower_hex(fields[0]) and is_lower_hex(id) and is_lower_hex(fields[2]) and is_lower_hex(fields[3])) {
+        return ""
+    }
+    if id == "00000000000000000000000000000000" or fields[2] == "0000000000000000" or fields[0] == "ff" {
+        return ""
+    }
+    return id
+}
+
+/#
+Whether `method`, as `onBeforeMessage` receives it (`Class@method`), is a hook the runtime
+calls and not a message somebody sent: the virtual machine wraps a timer as it wraps a message.
+#/
+fn runtime_is_hook(method : string) -> bool {
+    for var hook in ["@onTimer", "@onStart", "@onStop", "@onRestart", "@onError", "@onActivate", "@onFailure", "@onBeforeAwait"] {
+        if method.ends_with(hook) {
+            return true
+        }
+    }
+    return false
+}
+
+/# Whether the program was started with the test hooks of the bench (19.4, r. 4 bis): until
+`kam.testing` gives the bench's option, the variable `KAM_TEST_HOOKS` set to `1`. #/
+fn runtime_test_hooks() -> bool {
+    return os.get_env_or("KAM_TEST_HOOKS", "") == "1"
+}
+
+/# The user of the system the program runs as; empty when the system does not say. #/
+fn runtime_user() -> string {
+    for var name in ["USER", "LOGNAME", "USERNAME"] {
+        val user : string = os.get_env_or(name, "")
+        if user != "" {
+            return user
+        }
+    }
+    return ""
+}
+
+/# A manifest the runtime found: its package, as its directory names it, and its text. #/
+struct ManifestText {
+    package : string,
+    text : string
+}
+
+/#
+The manifests of the packages of the program that deploy theirs, in the order of their names;
+a package found under two roots of resources is read from the first, as `resources` does.
+#/
+fn runtime_manifests() -> array<struct ManifestText> {
+    var names : array<string> = []
+    for var root in resources.roots() {
+        if not fs.is_dir(root) {
+            continue
+        }
+        for var entry in fs.list_dir(root) {
+            if entry in names {
+                continue
+            }
+            if resources.exists(entry, "koloq.toml") {
+                names.append(entry)
+            }
+        }
+    }
+    names.sort()
+    var found : array<struct ManifestText> = []
+    for var name in names {
+        var one : struct ManifestText = { package: name, text: resources.read_text(name, "koloq.toml") }
+        found.append(one)
+    }
+    return found
+}
+
+/# Whether an actor alive holds this identity on the bus of the process. #/
+fn directory_has(identity : string) -> bool {
+    return lang.actor.has(identity)
+}
+
+/# The actor of this identity; `nil` when none alive holds it. #/
+fn directory_find(identity : string) -> Actor {
+    var none : Actor
+    if not lang.actor.has(identity) {
+        return none
+    }
+    try {
+        return lang.actor.lookup(identity)
+    } catch (e : ActorException) {
+        return none
+    }
+}
+
+/# Gives the identity to the actor; `false` when an actor alive holds it already. #/
+fn directory_bind(identity : string, actor : Actor) -> bool {
+    if lang.actor.is_registered(identity) and not lang.actor.has(identity) {
+        // The actor that held it stopped for good: its identity is free again (2.3, r. 27).
+        _ = lang.actor.unregister(identity)
+    }
+    try {
+        lang.actor.register(identity, actor)
+    } catch (e : ActorException) {
+        return false
+    }
+    return true
+}
+
+/# Withdraws the identity; `false` when nobody held it. #/
+fn directory_unbind(identity : string) -> bool {
+    return lang.actor.unregister(identity)
+}
+
+/#
+The name `lang.actor` knows the actor by: its identity on the bus of the process when it is
+connected (an absolute URL), another name the program gave it, or the empty string.
+#/
+fn directory_name_of(actor : Actor) -> string {
+    if actor == nil {
+        return ""
+    }
+    return lang.actor.info_of(actor).registered_name()
+}
+
+/# The class of the actor, as the virtual machine names it; empty for the main program. #/
+fn directory_class_of(actor : Actor) -> string {
+    if actor == nil {
+        return ""
+    }
+    return lang.actor.info_of(actor).class_name()
+}
+
+/# The actors alive whose identity starts with `prefix`, by the rest of their identity. #/
+fn directory_under(prefix : string) -> map<string, Actor> {
+    var found : map<string, Actor> = {}
+    for var actor in lang.actor.list() {
+        val info : lang.actor.ActorInfo = lang.actor.info_of(actor)
+        val name : string = info.registered_name()
+        if name.starts_with(prefix) and info.is_alive() {
+            found[name.substring(prefix.len(), name.len())] = actor
+        }
+    }
+    return found
+}

@@ -1,0 +1,91 @@
+# AUTO-GENERATED — do not edit by hand.
+version = 2
+
+[[package]]
+name = "bakery"
+version = "0.1.0"
+source = "path+examples/bakery"
+resolved = "examples/bakery"
+checksum = "kqsum2:7f2f6d32bf2a41f26af0a67840d9753b3e9e5d68fae0ca497bcd9ef9a936fb48"
+dependencies = [
+    "kam 0.1.0",
+    "kitchen 0.1.0",
+]
+
+[[package]]
+name = "hello"
+version = "0.1.0"
+source = "path+examples/hello"
+resolved = "examples/hello"
+checksum = "kqsum2:593a7b5db847004e9fe15ef9a22aa44209c2b4515e33a14799049c775786bc8e"
+dependencies = [
+    "kam 0.1.0",
+]
+
+[[package]]
+name = "hello_bus"
+version = "0.1.0"
+source = "path+examples/hello-bus"
+resolved = "examples/hello-bus"
+checksum = "kqsum2:4faf0140da5bdb4de752edc59613ae251ecdd3b64a7e5b3909dd5ef3e9bacbab"
+dependencies = [
+    "kam 0.1.0",
+]
+
+[[package]]
+name = "kam"
+version = "0.1.0"
+source = "path+kam"
+resolved = "kam"
+checksum = "kqsum2:39e18906e7f3a505492e7bf33433c38d9335294dd0d7d32db1858f0dfcacfdb2"
+dependencies = [
+    "metrics 1.0.0",
+]
+
+[[package]]
+name = "kam-bench"
+version = "0.1.0"
+source = "path+kam-bench"
+resolved = "kam-bench"
+checksum = "kqsum2:0ba3d07aa638b52ff7dd56174b47fc0fd3b6b0a8d18b8c2cf7a0f5d9df2a8f3a"
+dependencies = [
+    "kam 0.1.0",
+]
+
+[[package]]
+name = "kamagent"
+version = "0.1.0"
+source = "path+kamagent"
+resolved = "kamagent"
+checksum = "kqsum2:a4967c95a22d531cd942b18e86bf72507ce2507e8dd899e37776d262394081dc"
+dependencies = [
+    "kam 0.1.0",
+]
+
+[[package]]
+name = "kitchen"
+version = "0.1.0"
+source = "path+examples/kitchen"
+resolved = "examples/kitchen"
+checksum = "kqsum2:055e6c8db70776b3182507a07c0f42f5ff47cb55bfd66e75e7622a29ca949a51"
+dependencies = [
+    "kam 0.1.0",
+]
+
+[[package]]
+name = "metrics"
+version = "1.0.0"
+source = "path+compat/metrics"
+resolved = "compat/metrics"
+checksum = "kqsum2:515917a1e46cdd56399f6a962aa930efbdd316b55d93dc01b3381a525fc0fb3f"
+dependencies = []
+
+[[package]]
+name = "session"
+version = "0.1.0"
+source = "path+examples/session"
+resolved = "examples/session"
+checksum = "kqsum2:9eb6475c5a61c351b5795a47be86c7b6725f4c903c095ab409642919235dc5bb"
+dependencies = [
+    "kam 0.1.0",
+]

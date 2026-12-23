@@ -1,0 +1,4 @@
+# A key of A.7 this version does not serve: refused by its name, never ignored.
+[session]
+idle  = "5min"
+roles = { admin = ["user:ada"] }

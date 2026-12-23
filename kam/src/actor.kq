@@ -1,0 +1,190 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// The base classes of the actors of the mesh (specification, 2.1; A.13 § 4): `BusActor`, an
+// actor that goes on a bus, and `Nomad`, one the mesh may move. What an actor reads of the
+// message it handles -- its caller, its call identifier, its trace -- it reads here, without
+// an argument (2.11, r. 9).
+module kam
+
+import time
+
+/# The bus of an actor: that of its identity, else the bus of the place the program runs in. #/
+fn bus_of(actor : Actor) -> Bus {
+    val held : string = directory_name_of(actor)
+    if held.starts_with("kam://{PROCESS_BUS}/") {
+        return Bus(PROCESS_BUS, Scope.PROCESS, caller_of(actor))
+    }
+    if held.starts_with("kam://{SESSION_BUS}/") {
+        return Bus(SESSION_BUS, Scope.SESSION, caller_of(actor))
+    }
+    return open()
+}
+
+/#
+The caller a program of the session is for an actor of another one: the user of the session,
+whom the system named at the opening of the link (16.2, r. 7, 8).
+#/
+fn session_caller() -> struct Caller {
+    var none : Actor
+    var who : struct Caller = caller_of(none)
+    who.kind = CallerKind.PROGRAM
+    who.namespace = DEFAULT_SPACE
+    who.principal = runtime_user()
+    return who
+}
+
+/# The identity of an actor on the bus, read; `what` names the reading, for the error. #/
+fn identity_of(actor : Actor, what : string) -> struct ActorUrl {
+    val held : string = directory_name_of(actor)
+    if not held.starts_with("kam://") {
+        throw NoIdentityException("{what}: the actor has no identity yet -- it has one once connected, never in its constructor", "", "")
+    }
+    val parsed : struct ActorUrl = parse_url(held)
+    val declared : frozen array<struct Declaration> = declarations()
+    val rank : int32 = declaration_of_name(declared, parsed.name)
+    if rank >= 0 and declared[rank].kind == KIND_PRIVATE {
+        throw PrivateIdentityException("{what}: the actor is private, its identity never becomes a string", "", "")
+    }
+    return parsed
+}
+
+/#
+An actor that goes on a bus: the base class of every actor a package publishes. Connected
+under a name its manifest declares (`Bus.connect`), it is reached by its contracts, the
+`actor interface`s it implements.
+
+A class that overrides `onBeforeMessage`, `onAfterMessage`, `onError` or `onRestart` calls
+the same hook of `super` first: in this version the call identifier of a message is renewed
+there, a message is told from a hook, and the runtime measures the message there (13.2, r. 4).
+@since 0.1
+#/
+export actor class BusActor extends Actor {
+    /# What tells this actor's call identifiers from those a message inherited. #/
+    private val kam_mark : string = random_id()
+    /# Whether what is being handled is a message, and not a hook the runtime calls (a timer, a start). #/
+    private var kam_handles : bool = false
+    /# When the message under way began, on the monotonic clock, in nanoseconds. #/
+    private var kam_started_ns : int64 = 0
+    /# What the message under way raised, as it writes itself; empty while it raised nothing. #/
+    private var kam_failure : string = ""
+
+    /#
+    The bus of this actor: the one it is connected to. An actor that is not connected has
+    the bus of the place its program runs in, as `kam.open()` gives it.
+    @returns  The bus, acting as this actor.
+    @throws BusUnavailableException  The actor is not connected, and no bus can be joined.
+    #/
+    fn bus() -> Bus {
+        var mine : Bus = bus_of(self())
+        return mov mine
+    }
+
+    /#
+    The caller of the message being handled, as the runtime established it; in a hook, the
+    caller of what set it off -- the runtime, for a timer. On the bus of a session, the caller
+    of a message that comes from another program is that program, under the user of the
+    session, which the system gave when the link to it was made (16.2, r. 7, 8): at this tier
+    nothing more of it is proven, and its package, its node and its actor are empty.
+    @returns  The caller.
+    #/
+    fn caller() -> struct Caller {
+        val origin : Actor = sender()
+        if origin == nil and self.kam_handles and directory_name_of(self()).starts_with("kam://{SESSION_BUS}/") {
+            return session_caller()
+        }
+        return caller_of(origin)
+    }
+
+    /#
+    The call identifier of the message being handled: 32 lowercase hexadecimal digits, never
+    empty, the same for the whole handling and other for every message. It is the idempotency
+    key of a handling that makes an outside effect; a handling that serves several callers
+    forms its keys of the caller and of it, never of it alone.
+    @returns  The call identifier.
+    #/
+    fn message_id() -> string {
+        return runtime_message_id(self.kam_mark)
+    }
+
+    /#
+    The identifier of the trace the message being handled is part of.
+    @returns  32 lowercase hexadecimal digits; the empty string outside a trace.
+    #/
+    fn trace_id() -> string {
+        return runtime_trace_id()
+    }
+
+    /#
+    Renews the call identifier for the message that begins, and starts measuring it
+    (13.2, r. 4).
+    @param method  The message about to be handled.
+    #/
+    override fn onBeforeMessage(method : string) var {
+        self.kam_handles = not runtime_is_hook(method)
+        runtime_begin_message()
+        note_refusal("")
+        self.kam_failure = ""
+        self.kam_started_ns = time.monotonic().nanos
+    }
+
+    /#
+    Notes what the message under way raised, for its outcome.
+    @param error  What it raised.
+    #/
+    override fn onError(error : pointer<Exception>) var {
+        self.kam_failure = error.to_string()
+    }
+
+    /#
+    Counts the message that ends, under the actor's published name: its outcome and its
+    duration (13.2, r. 31).
+    @param method  The message handled.
+    @param ok      Whether it ended without raising.
+    #/
+    override fn onAfterMessage(method : string, ok : bool) {
+        if not self.kam_handles {
+            return
+        }
+        val seconds : float64 = cast<float64>(time.monotonic().nanos - self.kam_started_ns) / 1000000000.0
+        measure_message(directory_name_of(self()), method, seconds, ok, exception_class(self.kam_failure), self.kam_failure, runtime_message_id(self.kam_mark))
+    }
+
+    /#
+    Counts the restart of the actor, and writes it to the journal (13.1, r. 5).
+    @param reason  Why it was restarted.
+    #/
+    override fn onRestart(reason : string) {
+        measure_restart(directory_name_of(self()), reason)
+    }
+}
+
+/#
+A nomad: an actor the mesh may put to sleep, move and bring back, which therefore knows its
+identity by itself. A nomad lives in a cluster with a storage; on the bus of a process a
+class that extends `Nomad` is connected as any `BusActor`, and reads its key.
+@since 0.1
+#/
+export actor class Nomad extends BusActor {
+    /#
+    The instance key of this actor: the one its URL writes, decoded and in the form NFC. A
+    single actor has the empty key.
+    @returns  The key; the empty string for a single actor that has its identity.
+    @throws NoIdentityException       The actor has no identity yet: in its constructor, before a `connect`.
+    @throws PrivateIdentityException  The actor is private.
+    #/
+    fn key() -> string {
+        return identity_of(self(), "self.key()").key
+    }
+
+    /#
+    The absolute URL of this actor: the form to keep or to hand over.
+    @returns  The URL.
+    @throws NoIdentityException       The actor has no identity yet: in its constructor, before a `connect`.
+    @throws PrivateIdentityException  The actor is private.
+    #/
+    fn url() -> string {
+        val parsed : struct ActorUrl = identity_of(self(), "self.url()")
+        return absolute_url(parsed.bus, parsed.space, parsed.name, parsed.key)
+    }
+}

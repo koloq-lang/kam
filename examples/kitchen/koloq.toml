@@ -1,0 +1,32 @@
+[package]
+name = "kitchen"
+version = "0.1.0"
+description = "The ovens and the bakers of the bakery example: the actors one package publishes"
+license = "MIT OR Apache-2.0"
+authors = ["Koloq contributors"]
+targets = ["kqs"]
+
+[dependencies]
+kam = { path = "../../kam" }
+
+[resolution]
+allow_global_libs = false
+
+# The package deploys its manifest: the bus reads the published names from it.
+[resources]
+dir = "."
+include = ["/koloq.toml"]
+
+# One oven for the whole session: a single.
+[[bus.actor]]
+name = "kitchen.oven"
+class = "Oven"
+kind = "single"
+
+# The bakers of the kitchen: an actor pool, declared. A host that makes actors (a node of a
+# cluster) creates them by `factory`; the bus of a session has none.
+[[bus.actor]]
+name = "kitchen.baker"
+class = "Baker"
+kind = "actor-pool"
+factory = "new_baker"

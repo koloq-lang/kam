@@ -1,0 +1,760 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// The bus (specification, 2.3; A.13 § 2): the object through which a program reaches the
+// published actors. This version has two: the bus of the process (`Scope.PROCESS`, 16.1,
+// r. 5), the actors of the program, without an agent; and the bus of the session
+// (`Scope.SESSION`), the programs of a user on a machine, whose directory the agent of the
+// session holds (16.2).
+module kam
+
+import net.link
+
+/# The name of the bus of a process. #/
+const PROCESS_BUS : string = "process"
+/# The namespace a program is in when no deployment places it in another (3.2, r. 11 nonies). #/
+const DEFAULT_SPACE : string = "default"
+/# The size of a page of `instances` when the caller gives none, and the largest it may ask. #/
+const PAGE_DEFAULT : int32 = 100
+const PAGE_MAX : int32 = 1000
+
+/# An identity on a bus: its absolute URL, and what the manifest says of its name. #/
+struct Identity {
+    url : string,
+    name : string,
+    key : string,
+    has_key : bool,
+    kind : string,
+    declared : bool,
+    package : string,
+    nomad : bool
+}
+
+/#
+The caller an actor of the program is, on the bus of the process: `nil` is the runtime (a
+timer, a hook), the main program has no class, anything else is an actor.
+#/
+fn caller_of(actor : Actor) -> struct Caller {
+    var who : struct Caller = {
+        kind: CallerKind.RUNTIME, package: "", application: "", signer: "", level: "",
+        namespace: "", node: "", actor: "", principal: "", user: "", user_namespace: ""
+    }
+    if actor == nil {
+        return who
+    }
+    val declared : frozen array<struct Declaration> = declarations()
+    who.namespace = DEFAULT_SPACE
+    who.principal = runtime_user()
+    val class_name : string = directory_class_of(actor)
+    if class_name == "" {
+        who.kind = CallerKind.PROGRAM
+    } else {
+        who.kind = CallerKind.ACTOR
+        val name : string = directory_name_of(actor)
+        if name.starts_with("kam://") {
+            who.actor = name
+        }
+        val rank : int32 = declaration_of_class(declared, class_name)
+        if rank >= 0 {
+            who.package = declared[rank].package
+        }
+    }
+    if who.package == "" {
+        // Not proven at this tier (7.6, r. 22): the package of the program, when its
+        // manifests name one only.
+        var only : string = ""
+        for var one in declared {
+            if only == "" {
+                only = one.package
+            } else if only != one.package {
+                only = ""
+                break
+            }
+        }
+        who.package = only
+    }
+    return who
+}
+
+/#
+A bus: what a program reaches the published actors through. It is obtained from `kam.open`,
+or from `self.bus()` in a `BusActor`, never built; it is not portable: it does not go in a
+message, and is not kept in a field of a nomad.
+
+Every verb takes an actor URL (`kam.url`), read in the caller's namespace unless it names
+another. A verb that does not apply to the kind of the name raises `WrongKindException`,
+which names the kind and the verb to use.
+
+**This version** has the bus of the process and the bus of a session, and no virtual machine
+native for the mesh yet: `get` cannot make a reference to an actor that is not there, so it
+raises at once what the first call through the reference would raise (`UnknownNameException`,
+`UnknownIdentityException`), and `NoNodeException` for a name on demand or an actor pool,
+whose actors no host can make yet.
+
+On the bus of a session, a verb that asks the directory raises `BusUnavailableException`
+when the agent of the session cannot be joined nor started. A reference to an actor of
+another program is checked against its contract at the first call, not when it is given:
+that call raises `root.UnknownMessageException` for a method the actor does not have. A call
+to a program that ended raises `root.ActorUnreachableException`.
+@since 0.1
+#/
+export class Bus {
+    private val bus_name : string
+    private val bus_scope : enum Scope
+    private val space : string
+    private val acts_as : struct Caller
+
+    /#
+    For the module: a program obtains a bus from `kam.open`.
+    @param name    The name of the bus.
+    @param scope   Its scope.
+    @param caller  The caller it acts as.
+    #/
+    fn init(name : string, scope : enum Scope, caller : struct Caller) {
+        self.bus_name = name
+        self.bus_scope = scope
+        self.space = DEFAULT_SPACE
+        self.acts_as = caller
+    }
+
+    /#
+    The name of the bus.
+    @returns  The name of its cluster; `local` for the bus of a session, `process` for the bus of a process.
+    #/
+    fn name() -> string {
+        return self.bus_name
+    }
+
+    /#
+    The scope of the bus.
+    @returns  `CLUSTER`, `SESSION` or `PROCESS`, as `kam.open(scope)` takes it.
+    #/
+    fn scope() -> enum Scope {
+        return self.bus_scope
+    }
+
+    /#
+    The caller this bus acts as: what those it calls will see.
+    @returns  The caller.
+    #/
+    fn caller() -> struct Caller {
+        return self.acts_as
+    }
+
+    // ---- Connecting -----------------------------------------------------------------
+
+    /#
+    Gives the identity `url` to an actor the program created: the ordinary way to put an
+    actor on the bus. From then on it is reachable by the bus.
+    @typeparam I   The contract the reference is asked under.
+    @param actor   The actor, created by `spawn`.
+    @param url     Its identity: a declared name of the caller's namespace, with a key for a group.
+    @returns       The actor, as an `I`.
+    @throws NameMismatchException            The name is not the one the manifest declares for the actor's class.
+    @throws WrongKindException               The name is on demand, private or an actor pool; a group without a key; a single name with one.
+    @throws AlreadyConnectedException        The actor is already connected to this bus.
+    @throws IdentityTakenException           Another actor holds the identity.
+    @throws ContractNotImplementedException  The actor's class does not implement `I`.
+    @throws RefusedException                 The URL names another namespace.
+    @throws InvalidUrlException              The URL is ill-formed.
+    @throws OtherBusException                The URL names another bus.
+    #/
+    fn connect<I is actor interface>(actor : BusActor, url : string) -> I {
+        val identity : string = self.__connectable(actor, url)
+        var typed : I
+        try {
+            typed = cast<I>(actor)
+        } catch (e : TypeCastException) {
+            throw self.__contract_fault(identity, e.message)
+        }
+        self.__bind(actor, identity)
+        return typed
+    }
+
+    /#
+    Withdraws the identity of an actor connected by `connect`: those who call it then receive
+    that it is gone. A nomad is not disconnected: it ends by `self.stop()`.
+    @param url  The identity.
+    @throws UnknownIdentityException  Nobody holds the identity.
+    @throws WrongKindException        The actor is a nomad.
+    @throws InvalidUrlException       The URL is ill-formed.
+    @throws OtherBusException         The URL names another bus.
+    #/
+    fn disconnect(url : string) {
+        val identity : struct Identity = self.__identity(url)
+        if not identity.declared {
+            throw UnknownNameException("no package of the program declares the name '{identity.name}'", identity.url, "")
+        }
+        if not directory_has(identity.url) {
+            throw UnknownIdentityException("no actor of the program holds the identity '{identity.url}'", identity.url, "")
+        }
+        if identity.nomad {
+            throw WrongKindException("'{identity.url}' is a nomad: it is not disconnected, it ends by self.stop()", identity.url, "", identity.kind, "")
+        }
+        if self.bus_scope == Scope.SESSION {
+            val session : Session = session_actor()
+            await session.withdraw(identity.url)
+        }
+        _ = directory_unbind(identity.url)
+    }
+
+    // ---- Naming, finding ------------------------------------------------------------
+
+    /#
+    Makes a reference from an identity. It judges the kind of the name from the manifests,
+    and fails on the URL itself only; in this version (see the class) it also raises at once
+    what the first call would.
+    @typeparam I  The contract the reference is asked under.
+    @param url    The identity.
+    @returns      The actor, as an `I`.
+    @throws InvalidUrlException       The URL is ill-formed.
+    @throws OtherBusException         The URL names another bus.
+    @throws WrongKindException        `get` does not apply to the kind of the name.
+    @throws UnknownNameException      No package declares the name, or it is of another namespace.
+    @throws UnknownIdentityException  Nobody holds the identity.
+    @throws NoNodeException           The name is on demand or an actor pool: no host makes its actors yet.
+    @throws ContractNotImplementedException  The actor's class does not implement `I`.
+    #/
+    fn get<I is actor interface>(url : string) -> I {
+        val found : Actor = self.__get(url)
+        if found == nil {
+            // An actor of another program of the session: reached by the link to its program.
+            val far : struct Reach = self.__reach(url)
+            return net.link.remote<I>(far.link, far.detail, far.epoch)
+        }
+        try {
+            return cast<I>(found)
+        } catch (e : TypeCastException) {
+            throw self.__contract_fault(self.__url_of(found), e.message)
+        }
+    }
+
+    /#
+    Asks the directory for a single actor, or for the instance of a group its key names.
+    @typeparam I  The contract the reference is asked under.
+    @param url    The identity.
+    @returns      The actor, as an `I`.
+    @throws UnknownNameException             No package declares the name, or it is of another namespace.
+    @throws UnknownIdentityException         Nobody holds the identity.
+    @throws WrongKindException               A group without a key; a name on demand, private, or an actor pool.
+    @throws ContractNotImplementedException  The actor's class does not implement `I`.
+    @throws InvalidUrlException              The URL is ill-formed.
+    @throws OtherBusException                The URL names another bus.
+    #/
+    fn lookup<I is actor interface>(url : string) -> I {
+        val found : Actor = self.__lookup(url)
+        if found == nil {
+            // An actor of another program of the session: reached by the link to its program.
+            val far : struct Reach = self.__reach(url)
+            return net.link.remote<I>(far.link, far.detail, far.epoch)
+        }
+        try {
+            return cast<I>(found)
+        } catch (e : TypeCastException) {
+            throw self.__contract_fault(self.__url_of(found), e.message)
+        }
+    }
+
+    /#
+    `get` for a name on demand or an actor pool, `lookup` for the others: for an URL whose
+    kind the program does not know.
+    @typeparam I  The contract the reference is asked under.
+    @param url    The identity.
+    @returns      The actor, as an `I`.
+    @throws UnknownNameException  No package declares the name; and what `get` or `lookup` raises.
+    #/
+    fn resolve<I is actor interface>(url : string) -> I {
+        val found : Actor = self.__resolve(url)
+        if found == nil {
+            // An actor of another program of the session: reached by the link to its program.
+            val far : struct Reach = self.__reach(url)
+            return net.link.remote<I>(far.link, far.detail, far.epoch)
+        }
+        try {
+            return cast<I>(found)
+        } catch (e : TypeCastException) {
+            throw self.__contract_fault(self.__url_of(found), e.message)
+        }
+    }
+
+    /#
+    The first page of the instances of a group, in the order of their keys.
+    @typeparam I  The contract the references are asked under.
+    @param url    The URL of the group, without a key.
+    @returns      The page; its `next` is empty when it is the last.
+    @throws UnknownNameException             No package declares the name.
+    @throws WrongKindException               The name is not a group.
+    @throws ContractNotImplementedException  An instance's class does not implement `I`.
+    @throws InvalidUrlException              The URL is ill-formed, or has a key.
+    @throws OtherBusException                The URL names another bus.
+    #/
+    fn instances<I is actor interface>(url : string) -> struct Page<I> {
+        val raw : struct Page<string> = self.__instances(url, "", 0)
+        var items : array<I> = []
+        for var one in raw.items {
+            val found : Actor = self.__local(one)
+            if found == nil {
+                if self.bus_scope != Scope.SESSION {
+                    continue
+                }
+                val far : struct Reach = self.__reach_listed(one)
+                if far.link != nil {
+                    items.append(net.link.remote<I>(far.link, far.detail, far.epoch))
+                }
+                continue
+            }
+            try {
+                items.append(cast<I>(found))
+            } catch (e : TypeCastException) {
+                throw self.__contract_fault(one, e.message)
+            }
+        }
+        var page : struct Page<I> = { items: items, next: raw.next }
+        return page
+    }
+
+    /#
+    The page of the instances of a group that follows `after`.
+    @typeparam I  The contract the references are asked under.
+    @param url    The URL of the group, without a key.
+    @param after  The `next` of the page before; empty for the first page.
+    @returns      The page.
+    @throws InvalidCursorException  `after` is not a value a page gave; and what the first form raises.
+    #/
+    fn instances<I is actor interface>(url : string, after : string) -> struct Page<I> {
+        val raw : struct Page<string> = self.__instances(url, after, 0)
+        var items : array<I> = []
+        for var one in raw.items {
+            val found : Actor = self.__local(one)
+            if found == nil {
+                if self.bus_scope != Scope.SESSION {
+                    continue
+                }
+                val far : struct Reach = self.__reach_listed(one)
+                if far.link != nil {
+                    items.append(net.link.remote<I>(far.link, far.detail, far.epoch))
+                }
+                continue
+            }
+            try {
+                items.append(cast<I>(found))
+            } catch (e : TypeCastException) {
+                throw self.__contract_fault(one, e.message)
+            }
+        }
+        var page : struct Page<I> = { items: items, next: raw.next }
+        return page
+    }
+
+    /#
+    The page of the instances of a group that follows `after`, of `limit` instances at most.
+    @typeparam I  The contract the references are asked under.
+    @param url    The URL of the group, without a key.
+    @param after  The `next` of the page before; empty for the first page.
+    @param limit  The size of the page; 0 for the default (100); 1000 at most.
+    @returns      The page.
+    @throws InvalidCursorException  `after` is not a value a page gave; and what the first form raises.
+    #/
+    fn instances<I is actor interface>(url : string, after : string, limit : int32) -> struct Page<I> {
+        val raw : struct Page<string> = self.__instances(url, after, limit)
+        var items : array<I> = []
+        for var one in raw.items {
+            val found : Actor = self.__local(one)
+            if found == nil {
+                if self.bus_scope != Scope.SESSION {
+                    continue
+                }
+                val far : struct Reach = self.__reach_listed(one)
+                if far.link != nil {
+                    items.append(net.link.remote<I>(far.link, far.detail, far.epoch))
+                }
+                continue
+            }
+            try {
+                items.append(cast<I>(found))
+            } catch (e : TypeCastException) {
+                throw self.__contract_fault(one, e.message)
+            }
+        }
+        var page : struct Page<I> = { items: items, next: raw.next }
+        return page
+    }
+
+    /#
+    The number of instances of a group, now: it may have changed when the caller reads it.
+    @param url  The URL of the group, without a key.
+    @returns    The number of instances.
+    @throws UnknownNameException  No package declares the name.
+    @throws WrongKindException    The name is not a group.
+    @throws InvalidUrlException   The URL is ill-formed, or has a key.
+    @throws OtherBusException     The URL names another bus.
+    #/
+    fn count(url : string) -> int64 {
+        val identity : struct Identity = self.__group(url, "count")
+        return cast<int64>(self.__keys_under(identity.url + "/").len())
+    }
+
+    /#
+    What the directory says of a name: its kind, the package that declares it, whether its
+    actors are nomads. On the bus of a session, a name is known once a program that joined
+    the bus declares it. In this version `contracts` and `roles` are empty: the first are read
+    from the metadata of the built package, the second from the policy of a cluster.
+    @param url  An URL of the name, with a key or without.
+    @returns    What the directory says of the name.
+    @throws UnknownNameException  No package declares the name, or it is of another namespace.
+    @throws InvalidUrlException   The URL is ill-formed.
+    @throws OtherBusException     The URL names another bus.
+    #/
+    fn describe(url : string) -> struct NameInfo {
+        val identity : struct Identity = self.__known(url)
+        var info : struct NameInfo = {
+            name: identity.name, kind: identity.kind, contracts: [],
+            package: identity.package, nomad: identity.nomad, roles: []
+        }
+        return info
+    }
+
+    // ---- For the module: what the verbs above are made of ----------------------------
+    // Public, since the body of a generic method is compiled where it is called.
+
+    /# For the module. The identity `url` names on this bus, with what the manifests say of its name. #/
+    fn __identity(url : string) -> struct Identity {
+        val parsed : struct ActorUrl = parse_url(url)
+        if parsed.bus != "" and parsed.bus != self.bus_name {
+            throw OtherBusException("the URL '{url}' names the bus '{parsed.bus}': it was given to the bus '{self.bus_name}'", url, "", self.bus_name, parsed.bus)
+        }
+        var space : string = self.space
+        if parsed.space != "" {
+            space = parsed.space
+        }
+        var identity : struct Identity = {
+            url: absolute_url(self.bus_name, space, parsed.name, parsed.key),
+            name: parsed.name, key: parsed.key, has_key: parsed.has_key, kind: "", declared: false,
+            package: "", nomad: false
+        }
+        if space == self.space {
+            val declared : frozen array<struct Declaration> = declarations()
+            val rank : int32 = declaration_of_name(declared, parsed.name)
+            if rank >= 0 {
+                identity.kind = declared[rank].kind
+                identity.declared = true
+                identity.package = declared[rank].package
+                identity.nomad = declared[rank].nomad
+            } else if self.bus_scope == Scope.SESSION {
+                // A name of another program of the session: the directory of the agent knows it.
+                val session : Session = session_actor()
+                val known : struct Known = await session.describe(parsed.name)
+                if known.known {
+                    identity.kind = known.kind
+                    identity.declared = true
+                    identity.package = known.package
+                    identity.nomad = known.nomad
+                }
+            }
+        }
+        return identity
+    }
+
+    /# For the module. As `__identity`, of a name the caller may see: declared, in its namespace. #/
+    fn __known(url : string) -> struct Identity {
+        val identity : struct Identity = self.__identity(url)
+        if not identity.declared {
+            // Another namespace answers as an unknown name: nothing is exported at this tier,
+            // and nothing tells what a namespace holds (3.2, r. 11 decies).
+            throw UnknownNameException("no package the bus '{self.bus_name}' knows declares the name '{identity.name}' in this namespace", identity.url, "")
+        }
+        return identity
+    }
+
+    /# For the module. Refuses the verb on the kind of the name; `instead` is the verb to use. #/
+    fn __wrong_kind(identity : struct Identity, verb : string, instead : string, why : string) -> WrongKindException {
+        return WrongKindException("{verb} does not apply to '{identity.url}': {why}", identity.url, "", identity.kind, instead)
+    }
+
+    /# For the module. The identity of one actor, for `get` and `lookup`: a single name, or a group with a key. #/
+    fn __one(url : string, verb : string) -> struct Identity {
+        val identity : struct Identity = self.__known(url)
+        if identity.kind == KIND_SINGLE and identity.has_key {
+            throw self.__wrong_kind(identity, verb, verb, "the name '{identity.name}' is single, it has no key: use the URL without a key")
+        }
+        if identity.kind == KIND_GROUP and not identity.has_key {
+            throw self.__wrong_kind(identity, verb, "instances", "the name '{identity.name}' is a group: give a key, or use instances")
+        }
+        if identity.kind == KIND_PRIVATE {
+            throw self.__wrong_kind(identity, verb, "create", "the name '{identity.name}' is private: its actors are reached by the reference create gave")
+        }
+        return identity
+    }
+
+    /# For the module. The actor `get` designates. #/
+    fn __get(url : string) -> Actor {
+        val identity : struct Identity = self.__one(url, "get")
+        if identity.kind == KIND_ON_DEMAND {
+            if not identity.has_key {
+                throw self.__wrong_kind(identity, "get", "get", "the name '{identity.name}' is on demand: give a key")
+            }
+            throw NoNodeException("no host of this bus makes the actors of '{identity.name}', a name on demand", identity.url, "the bus of a process activates no actor", "factory")
+        }
+        if identity.kind == KIND_ACTOR_POOL {
+            if identity.has_key {
+                throw self.__wrong_kind(identity, "get", "get", "the name '{identity.name}' is an actor pool, held by its name: use the URL without a key")
+            }
+            throw NoNodeException("no host of this bus makes the actors of '{identity.name}', an actor pool", identity.url, "the bus of a process activates no actor", "factory")
+        }
+        return self.__held(identity)
+    }
+
+    /# For the module. The actor `lookup` finds. #/
+    fn __lookup(url : string) -> Actor {
+        val identity : struct Identity = self.__one(url, "lookup")
+        if identity.kind == KIND_ON_DEMAND {
+            throw self.__wrong_kind(identity, "lookup", "get", "the name '{identity.name}' is on demand: use get")
+        }
+        if identity.kind == KIND_ACTOR_POOL {
+            throw self.__wrong_kind(identity, "lookup", "get", "the name '{identity.name}' is an actor pool: use get, without a key")
+        }
+        return self.__held(identity)
+    }
+
+    /# For the module. The actor `resolve` gives. #/
+    fn __resolve(url : string) -> Actor {
+        val identity : struct Identity = self.__known(url)
+        if identity.kind == KIND_ON_DEMAND or identity.kind == KIND_ACTOR_POOL {
+            return self.__get(url)
+        }
+        return self.__lookup(url)
+    }
+
+    /#
+    For the module. The actor that holds the identity; on the bus of a session, `nil` when no
+    actor of this program holds it.
+    #/
+    fn __held(identity : struct Identity) -> Actor {
+        val actor : Actor = directory_find(identity.url)
+        if actor == nil {
+            if self.bus_scope == Scope.SESSION {
+                // Not of this program: `__reach` asks the directory of the session.
+                return actor
+            }
+            if identity.kind == KIND_SINGLE {
+                throw UnknownIdentityException("nobody holds the single name '{identity.name}'", identity.url, "")
+            }
+            throw UnknownIdentityException("the group '{identity.name}' has no instance of this key", identity.url, "")
+        }
+        return actor
+    }
+
+    /# For the module. The identity of a group, for `instances` and `count`. #/
+    fn __group(url : string, verb : string) -> struct Identity {
+        val identity : struct Identity = self.__known(url)
+        if identity.kind == KIND_SINGLE {
+            throw self.__wrong_kind(identity, verb, "lookup", "the name '{identity.name}' is single: use lookup")
+        }
+        if identity.kind == KIND_ON_DEMAND {
+            throw self.__wrong_kind(identity, verb, "get", "the name '{identity.name}' is on demand: its instances are not listed, use get")
+        }
+        if identity.kind == KIND_PRIVATE {
+            throw self.__wrong_kind(identity, verb, "create", "the name '{identity.name}' is private: its actors are never listed")
+        }
+        if identity.kind == KIND_ACTOR_POOL {
+            throw self.__wrong_kind(identity, verb, "get", "the name '{identity.name}' is an actor pool: it has no instance to list, use get")
+        }
+        if identity.has_key {
+            throw InvalidUrlException("{verb} takes the URL of a group, without a key: '{url}' has one", url, "", "a key where the URL of a group is expected")
+        }
+        return identity
+    }
+
+    /# For the module. The actor of this program that holds the identity; `nil` when none does. #/
+    fn __local(identity : string) -> Actor {
+        return directory_find(identity)
+    }
+
+    /# For the module. The keys held under the prefix of a group, as an URL writes them. #/
+    fn __keys_under(prefix : string) -> array<string> {
+        if self.bus_scope == Scope.SESSION {
+            val session : Session = session_actor()
+            var listed : array<string> = await session.keys(prefix)
+            return listed
+        }
+        return directory_under(prefix).keys()
+    }
+
+    /# For the module. A page of the instances of a group, each by its absolute URL. #/
+    fn __instances(url : string, after : string, limit : int32) -> struct Page<string> {
+        val identity : struct Identity = self.__group(url, "instances")
+        var size : int32 = limit
+        if size <= 0 {
+            size = PAGE_DEFAULT
+        }
+        if size > PAGE_MAX {
+            size = PAGE_MAX
+        }
+        var after_key : string = ""
+        if after != "" {
+            try {
+                after_key = decode_key(after, after)
+            } catch (e : InvalidUrlException) {
+                throw InvalidCursorException("'{after}' is not the next of a page of '{identity.url}'", identity.url, "")
+            }
+        }
+        // The directory holds a key as an URL writes it; the pages follow the keys themselves.
+        var by_key : map<string, string> = {}
+        for var written in self.__keys_under(identity.url + "/") {
+            by_key[decode_key(identity.url, written)] = "{identity.url}/{written}"
+        }
+        var keys : array<string> = by_key.keys()
+        keys.sort()
+        var page : struct Page<string> = { items: [], next: "" }
+        var last : string = ""
+        for var key in keys {
+            if after != "" and key <= after_key {
+                continue
+            }
+            if page.items.len() == size {
+                page.next = encode_key(last)
+                break
+            }
+            page.items.append(by_key[key])
+            last = key
+        }
+        return page
+    }
+
+    /#
+    For the module. The way to the actor of another program of the session that `url` names:
+    its link, its epoch, and in `detail` its absolute URL.
+    #/
+    fn __reach(url : string) -> struct Reach {
+        val parsed : struct ActorUrl = parse_url(url)
+        var space : string = self.space
+        if parsed.space != "" {
+            space = parsed.space
+        }
+        val identity : string = absolute_url(self.bus_name, space, parsed.name, parsed.key)
+        val session : Session = session_actor()
+        var far : struct Reach = await session.find(identity, parsed.name)
+        if far.status == DIR_UNKNOWN_NAME {
+            throw UnknownNameException("no package the bus '{self.bus_name}' knows declares the name '{parsed.name}' in this namespace", identity, "")
+        }
+        if far.status == DIR_UNKNOWN_IDENTITY {
+            throw UnknownIdentityException("nobody holds the identity '{identity}'", identity, "")
+        }
+        if far.status != DIR_OK {
+            throw UnreachableException("the program that holds '{identity}' cannot be reached", identity, far.detail, Handled.NO)
+        }
+        far.detail = identity
+        return far
+    }
+
+    /# For the module. As `__reach`, of an identity a list gave: without a link when it is gone since. #/
+    fn __reach_listed(identity : string) -> struct Reach {
+        try {
+            return self.__reach(identity)
+        } catch (e : UnknownIdentityException) {
+        } catch (e : UnknownNameException) {
+        } catch (e : UnreachableException) {
+        }
+        var none : net.link.Link
+        var gone : struct Reach = { status: DIR_UNKNOWN_IDENTITY, link: none, epoch: 0, detail: identity }
+        return gone
+    }
+
+    /# For the module. Checks that `actor` may be connected under `url`; gives the identity. #/
+    fn __connectable(actor : BusActor, url : string) -> string {
+        val identity : struct Identity = self.__identity(url)
+        if not identity.url.starts_with("kam://{self.bus_name}/{self.space}/") {
+            throw RefusedException("'{url}' names another namespace: an actor is connected in its program's own, '{self.space}'", identity.url, "", RefusalReason.NAMESPACE, "")
+        }
+        if actor == nil {
+            throw RefusedException("no actor to connect under '{identity.url}': the reference is nil", identity.url, "", RefusalReason.NOT_PERMITTED, "")
+        }
+        val declared : frozen array<struct Declaration> = declarations()
+        val class_name : string = directory_class_of(actor)
+        val rank : int32 = declaration_of_class(declared, class_name)
+        if rank < 0 {
+            throw NameMismatchException("no manifest of the program declares the class '{class_name}' under a published name: add a [[bus.actor]] to its package", identity.url, "", "")
+        }
+        if declared[rank].name != identity.name {
+            throw NameMismatchException("the manifest declares the class '{class_name}' under the name '{declared[rank].name}', not '{identity.name}'", identity.url, "", declared[rank].name)
+        }
+        if identity.kind == KIND_ON_DEMAND {
+            throw self.__wrong_kind(identity, "connect", "get", "the name '{identity.name}' is on demand: its actors are made at their first message, use get")
+        }
+        if identity.kind == KIND_PRIVATE {
+            throw self.__wrong_kind(identity, "connect", "create", "the name '{identity.name}' is private: the bus makes its actors and their keys, use create")
+        }
+        if identity.kind == KIND_ACTOR_POOL {
+            throw self.__wrong_kind(identity, "connect", "get", "the name '{identity.name}' is an actor pool: the runtime makes its copies, use get")
+        }
+        if identity.kind == KIND_GROUP and not identity.has_key {
+            throw self.__wrong_kind(identity, "connect", "connect", "the name '{identity.name}' is a group: give the instance a key")
+        }
+        if identity.kind == KIND_SINGLE and identity.has_key {
+            throw self.__wrong_kind(identity, "connect", "connect", "the name '{identity.name}' is single, it has no key: use the URL without a key")
+        }
+        val held : string = directory_name_of(actor)
+        if held.starts_with("kam://{self.bus_name}/") {
+            throw AlreadyConnectedException("the actor is already connected to the bus '{self.bus_name}', as '{held}'", held, "")
+        }
+        if held != "" {
+            throw RefusedException("the actor is registered as '{held}' by lang.actor: in this version an actor so named is not connected", identity.url, "", RefusalReason.NOT_PERMITTED, "")
+        }
+        if directory_has(identity.url) {
+            throw IdentityTakenException("another actor holds the identity '{identity.url}'", identity.url, "")
+        }
+        return identity.url
+    }
+
+    /# For the module. Gives the identity to the actor. #/
+    fn __bind(actor : BusActor, identity : string) {
+        if self.bus_scope == Scope.SESSION {
+            // Bound for the other programs and written in the directory of the session first:
+            // the identity is the program's once the agent has granted it.
+            val session : Session = session_actor()
+            await session.publish(actor, identity, parse_url(identity).name)
+            if not directory_bind(identity, actor) {
+                await session.withdraw(identity)
+                throw IdentityTakenException("another actor holds the identity '{identity}'", identity, "")
+            }
+            return
+        }
+        if not directory_bind(identity, actor) {
+            throw IdentityTakenException("another actor holds the identity '{identity}'", identity, "")
+        }
+    }
+
+    /# For the module. The identity of an actor of this bus; empty without one. #/
+    fn __url_of(actor : Actor) -> string {
+        val held : string = directory_name_of(actor)
+        if held.starts_with("kam://") {
+            return held
+        }
+        return ""
+    }
+
+    /# For the module. The refusal of a contract, from what the cast said. #/
+    fn __contract_fault(identity : string, said : string) -> ContractNotImplementedException {
+        // "cast: the actor's class, Basket, does not implement CartApi"
+        val mark : string = "does not implement "
+        var contract : string = ""
+        val at : int32 = said.find(mark)
+        if at >= 0 {
+            contract = said.substring(at + mark.len(), said.len())
+        }
+        return ContractNotImplementedException("the actor of '{identity}' does not hold the contract asked for: {said}", identity, "", contract)
+    }
+}
+
+/# The package of the program, when its manifests name one only; not proven (7.6, r. 22). #/
+fn program_package() -> string {
+    var only : string = ""
+    for var one in declarations() {
+        if only == "" {
+            only = one.package
+        } else if only != one.package {
+            return ""
+        }
+    }
+    return only
+}

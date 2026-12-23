@@ -1,0 +1,195 @@
+/#
+The bench at tier 0, `kam.testing` (specification, 19.4; A.13 § 11): a session of its own, the
+delays and the seed of a run, a wait for a state, the programs a session starts.
+
+The program plays the programs of its sessions too, by its arguments:
+
+    ready          says it is ready (`mark_ready`), then serves until it is stopped
+    sleep          serves until it is stopped, without saying it is ready
+#/
+program testing_test
+
+import fs
+import io
+import io.file
+import os
+import process
+import test
+import time
+import kam
+import kam.testing
+
+fn quick() -> struct kam.testing.Durations {
+    var d : struct kam.testing.Durations = { wait_ms: 5000, idle_ms: 1000 }
+    return d
+}
+
+// ---- The delays and the seed of a run --------------------------------------------------------
+
+/# The run's environment (tests/cases.toml) gives the delays and the seed: they are parameters of the run. #/
+fn test_durations_of_the_run() {
+    val d : struct kam.testing.Durations = kam.testing.durations()
+    test.assert_eq<int64>(d.wait_ms, 1500)
+    test.assert_eq<int64>(d.idle_ms, 120000)
+    test.assert_eq<uint64>(kam.testing.seed(), 42)
+}
+
+fn test_a_session_draws_from_its_seed() {
+    var a : kam.testing.TestSession = kam.testing.session(9, quick())
+    var b : kam.testing.TestSession = kam.testing.session(9, quick())
+    var c : kam.testing.TestSession = kam.testing.session(10, quick())
+    var from_a : string = ""
+    var from_b : string = ""
+    var from_c : string = ""
+    for var i in 0..20 {
+        from_a = from_a + "{a.draw(1000)} "
+        from_b = from_b + "{b.draw(1000)} "
+        from_c = from_c + "{c.draw(1000)} "
+    }
+    test.assert_eq<string>(from_a, from_b)
+    test.assert_ne<string>(from_a, from_c)
+    test.assert_eq<string>(a.pick(["x", "y", "z"]), b.pick(["x", "y", "z"]))
+    test.assert_eq<uint64>(a.seed(), 9)
+    a.stop()
+    b.stop()
+    c.stop()
+}
+
+// ---- The session -----------------------------------------------------------------------------
+
+fn test_the_directory_of_a_session() {
+    var s : kam.testing.TestSession = kam.testing.session(1, quick())
+    val dir : string = s.dir()
+    test.assert_true(fs.is_dir(dir))
+    if os.platform() != "windows" {
+        // 16.2, r. 2: the user's alone.
+        test.assert_eq<int32>(fs.mode(dir) & 511, 448)
+    }
+    test.assert_eq<string>(io.file.read_file(s.agent_file()), "[agent]\nmode = \"session\"\n\n[session]\nidle = \"1000ms\"\n")
+    test.assert_false(s.agent_listens())
+    test.assert_eq<int64>(s.agent_pid(), 0)
+    s.stop()
+    test.assert_false(fs.exists(dir))
+}
+
+// ---- Waiting for a state ---------------------------------------------------------------------
+
+var polls : int32 = 0
+
+fn third_time() -> bool {
+    polls += 1
+    return polls >= 3
+}
+
+fn never() -> bool {
+    return false
+}
+
+fn test_wait_until_a_state() {
+    polls = 0
+    kam.testing.wait_until("the third look", third_time, 5000)
+    test.assert_eq<int32>(polls, 3)
+}
+
+fn wait_for_nothing() {
+    kam.testing.wait_until("a state that never comes", never, 100)
+}
+
+fn test_a_wait_fails_by_saying_what_it_waited_for() {
+    test.assert_throws_t<kam.testing.WaitException>(wait_for_nothing)
+    try {
+        wait_for_nothing()
+    } catch (e : kam.testing.WaitException) {
+        test.assert_eq<string>(e.what, "a state that never comes")
+        test.assert_true(e.waited_ms >= 100)
+        test.assert_true(e.message.starts_with("waited "))
+        test.assert_true(e.message.ends_with(" ms for: a state that never comes"))
+    }
+}
+
+// ---- The programs of a session ---------------------------------------------------------------
+
+fn test_a_program_says_it_is_ready() {
+    var s : kam.testing.TestSession = kam.testing.session(1, quick())
+    var p : kam.testing.TestProgram = s.start("one", ["ready"])
+    s.wait_ready("one")
+    test.assert_true(p.ready())
+    test.assert_false(p.has_ended())
+    test.assert_true(p.pid() > 0)
+    s.kill("one")
+    test.assert_true(p.has_ended())
+    s.stop()
+}
+
+fn test_stop_ends_what_the_session_started() {
+    var s : kam.testing.TestSession = kam.testing.session(1, quick())
+    var p : kam.testing.TestProgram = s.start("quiet", ["sleep"])
+    test.assert_false(p.has_ended())
+    test.assert_false(p.ready())
+    s.stop()
+    test.assert_true(p.has_ended())
+}
+
+fn test_stop_ends_a_node_started_again() {
+    var s : kam.testing.TestSession = kam.testing.session(1, quick())
+    var first : kam.testing.TestProgram = s.start("quiet", ["sleep"])
+    var second : kam.testing.TestProgram = s.start("quiet", ["sleep"])
+    test.assert_false(first.has_ended())
+    s.stop()
+    test.assert_true(first.has_ended())
+    test.assert_true(second.has_ended())
+}
+
+fn wait_for_a_quiet_program() {
+    var d : struct kam.testing.Durations = { wait_ms: 300, idle_ms: 1000 }
+    var s : kam.testing.TestSession = kam.testing.session(1, d)
+    _ = s.start("quiet", ["sleep"])
+    try {
+        s.wait_ready("quiet")
+    } finally {
+        s.stop()
+    }
+}
+
+fn test_a_program_that_never_says_it_is_ready() {
+    test.assert_throws_t<kam.testing.WaitException>(wait_for_a_quiet_program)
+}
+
+fn test_a_program_run_to_its_end() {
+    var s : kam.testing.TestSession = kam.testing.session(1, quick())
+    val out : process.Output = s.run("env", ["env"])
+    test.assert_eq<int32>(out.code, 0)
+    test.assert_eq<string>(process.stdout_string(out), "{s.dir()} {s.agent_file()} {s.dir()}/env.ready\n")
+    s.stop()
+}
+
+fn main() -> int32 {
+    var args : array<string> = os.args()
+    if args.len() == 2 and args[1] == "ready" {
+        kam.testing.mark_ready()
+        while true {
+            time.sleep(time.Duration.from_millis(1000))
+        }
+    }
+    if args.len() == 2 and args[1] == "sleep" {
+        while true {
+            time.sleep(time.Duration.from_millis(1000))
+        }
+    }
+    if args.len() == 2 and args[1] == "env" {
+        io.println("{os.get_env_or("KAM_SESSION_DIR", "")} {os.get_env_or("KAM_AGENT_FILE", "")} {os.get_env_or("KAM_TEST_READY", "")}")
+        return 0
+    }
+    var runner : test.TestRunner = test.TestRunner()
+    runner.add("the delays and the seed of the run", test_durations_of_the_run)
+    runner.add("a session draws from its seed", test_a_session_draws_from_its_seed)
+    runner.add("the directory of a session", test_the_directory_of_a_session)
+    runner.add("wait_until a state", test_wait_until_a_state)
+    runner.add("a wait fails by saying what it waited for", test_a_wait_fails_by_saying_what_it_waited_for)
+    runner.add("a program says it is ready", test_a_program_says_it_is_ready)
+    runner.add("stop ends what the session started", test_stop_ends_what_the_session_started)
+    runner.add("stop ends a node started again", test_stop_ends_a_node_started_again)
+    runner.add("a program that never says it is ready", test_a_program_that_never_says_it_is_ready)
+    runner.add("a program run to its end", test_a_program_run_to_its_end)
+    return runner.run_and_report()
+}

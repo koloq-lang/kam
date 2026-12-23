@@ -1,0 +1,438 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// The scenarios of the bench at tier 0 (proposition 6, § 2.4), each on a session of
+// `kam.testing`: several programs of the user and their agent, real processes.
+//
+//   S01  the bus of the session       16.2, r. 1, 3, 9 to 11
+//   S02  a peer of another account    16.2, r. 7, 8; 7.6, r. 12
+//   S07  the directory                3.3, r. 6, 7, 16, 17
+//
+// A scenario runs as a node of its own (`kam-bench scenario SID`), prints one line per check,
+// `ok`, `FAILED` or `skipped`, the measures it took, and a last line with its counts; it exits
+// with 0 when no check failed. The programs of its session are this program again
+// (`kam-bench part ...`); the names they publish are those of the manifest of kam-bench.
+program kam_bench
+
+import fs
+import io
+import os
+import path
+import process
+import time
+import kam
+import kam.testing
+
+actor interface GatewayApi {
+    fn route(where : string) -> string
+    fn who() -> string
+}
+
+actor interface CartApi {
+    fn add(item : string)
+    fn count() -> int32
+}
+
+actor class Gateway extends kam.BusActor implements GatewayApi {
+    fn route(where : string) -> string {
+        return "routed " + where
+    }
+
+    fn who() -> string {
+        val c : struct kam.Caller = self.caller()
+        return "kind={cast<int32>(c.kind)} principal={c.principal}"
+    }
+}
+
+actor class Basket extends kam.BusActor implements CartApi {
+    private var items : int32 = 0
+
+    fn add(item : string) var {
+        self.items = self.items + 1
+    }
+
+    fn count() -> int32 {
+        return self.items
+    }
+}
+
+const GATEWAY : string = "kam:bench.gateway"
+const CART : string = "kam:bench.cart"
+
+/# The scenarios of tier 0, in their order, with what each proves. #/
+fn scenario_ids() -> array<string> {
+    return ["S01", "S02", "S07"]
+}
+
+fn scenario_title(id : string) -> string {
+    return match (id) {
+        "S01": "the bus of the session"
+        "S02": "a peer of another account"
+        "S07": "the directory"
+        _: ""
+    }
+}
+
+fn scenario_rules(id : string) -> string {
+    return match (id) {
+        "S01": "16.2, r. 1, 3, 9 to 11"
+        "S02": "16.2, r. 7, 8; 7.6, r. 12"
+        "S07": "3.3, r. 6, 7, 16, 17"
+        _: ""
+    }
+}
+
+// ---- The checks of a scenario --------------------------------------------------------------
+
+var checks : int32 = 0
+var failures : int32 = 0
+var skips : int32 = 0
+
+fn check(label : string, got : string, want : string) {
+    checks += 1
+    if got == want {
+        io.println("ok       {label}")
+    } else {
+        failures += 1
+        io.println("FAILED   {label}: got '{got}', wanted '{want}'")
+    }
+}
+
+fn skip(label : string, why : string) {
+    skips += 1
+    io.println("skipped  {label}: {why}")
+}
+
+fn measure(label : string, value : int64, unit : string) {
+    io.println("measure  {label} = {value} {unit}")
+}
+
+/# Waits for a state; a wait whose bound is past is a failed check, named by what it waited for. #/
+fn wait_check(s : kam.testing.TestSession, what : string, probe : fn() -> bool) -> bool {
+    try {
+        s.wait_until(what, probe)
+        check(what, "true", "true")
+        return true
+    } catch (e : kam.testing.WaitException) {
+        check(what, e.message, "true")
+    }
+    return false
+}
+
+// ---- What a program sees of the bus ---------------------------------------------------------
+
+/# What a verb that gives a reference raises, as a text; "found" when it raises nothing. #/
+fn reaching(bus : kam.Bus, url : string) -> string {
+    try {
+        _ = bus.lookup<GatewayApi>(url)
+    } catch (e : kam.UnknownNameException) {
+        return "UnknownName"
+    } catch (e : kam.UnknownIdentityException) {
+        return "UnknownIdentity"
+    } catch (e : kam.WrongKindException) {
+        return "WrongKind kind={e.kind}"
+    } catch (e : kam.UnreachableException) {
+        return "Unreachable"
+    } catch (e : kam.BusUnavailableException) {
+        return "BusUnavailable"
+    }
+    return "found"
+}
+
+fn counting(bus : kam.Bus, name : string) -> string {
+    try {
+        return "{bus.count(name)}"
+    } catch (e : kam.BusUnavailableException) {
+        return "BusUnavailable"
+    }
+    return ""
+}
+
+fn calling(gateway : GatewayApi, where : string) -> string {
+    try {
+        val said : string = await gateway.route(where)
+        return said
+    } catch (e : ActorUnreachableException) {
+        return "ActorUnreachable"
+    }
+    return ""
+}
+
+/# The user the bus names as the principal: it reads the same variables the bus does. #/
+fn bus_user() -> string {
+    for var name in ["USER", "LOGNAME", "USERNAME"] {
+        val user : string = os.get_env_or(name, "")
+        if user != "" {
+            return user
+        }
+    }
+    return ""
+}
+
+fn user_principal() -> string {
+    return "kind={cast<int32>(kam.CallerKind.PROGRAM)} principal={bus_user()}"
+}
+
+/# The agent built beside this program: the one the programs of a session start. #/
+fn agent_beside() -> string {
+    return path.Path.create(os.args()[0]).parent().join("kamagent.kqx").to_string()
+}
+
+// ---- The parts: the programs of a session ---------------------------------------------------
+
+/#
+A program of a session, by its arguments:
+
+    serve KEYS        publishes bench.gateway and bench.cart/KEY for each key of KEYS (a list
+                      with commas), says it is ready, and serves until it is stopped
+    open              opens the bus and prints what it got
+    take URL          tries to publish a gateway under URL, and prints what it got
+    lookup URL        looks URL up, and prints what it got
+#/
+fn run_part(args : array<string>) -> int32 {
+    try {
+        if args[0] == "serve" and args.len() == 2 {
+            return part_serve(args[1].split(","))
+        }
+        if args[0] == "open" {
+            val bus : kam.Bus = kam.open()
+            io.println("opened {bus.name()} {user_of(bus.caller())}")
+            return 0
+        }
+        if args[0] == "take" and args.len() == 2 {
+            val bus : kam.Bus = kam.open()
+            val gateway : Gateway = spawn<Gateway>()
+            try {
+                _ = bus.connect<GatewayApi>(gateway, args[1])
+            } catch (e : kam.IdentityTakenException) {
+                io.println("IdentityTaken target={e.target}")
+                os.exit(0)
+            }
+            io.println("connected")
+            os.exit(0)
+        }
+        if args[0] == "lookup" and args.len() == 2 {
+            io.println(reaching(kam.open(), args[1]))
+            return 0
+        }
+    } catch (e : kam.BusUnavailableException) {
+        io.println("BusUnavailable: {e.message}")
+        return 3
+    }
+    io.eprintln("kam-bench part: unknown part {args}")
+    return 2
+}
+
+fn user_of(c : struct kam.Caller) -> string {
+    return "kind={cast<int32>(c.kind)} principal={c.principal}"
+}
+
+fn part_serve(keys : array<string>) -> int32 {
+    val bus : kam.Bus = kam.open()
+    val gateway : Gateway = spawn<Gateway>()
+    _ = bus.connect<GatewayApi>(gateway, GATEWAY)
+    for var key in keys {
+        val basket : Basket = spawn<Basket>()
+        val cart : CartApi = bus.connect<CartApi>(basket, kam.url("bench.cart", key))
+        await cart.add("one")
+    }
+    kam.testing.mark_ready()
+    // The program has published: it serves until it is stopped.
+    return 0
+}
+
+// ---- S01: the bus of the session ------------------------------------------------------------
+
+fn scenario_s01(var s : kam.testing.TestSession) {
+    check("16.2, r. 1: no agent before the first program", "{s.agent_listens()}", "false")
+    val bus : kam.Bus = s.bus()
+    check("16.2, r. 1: the first program starts the agent", "{s.agent_listens()}", "true")
+    check("open() gives the bus local", bus.name(), "local")
+    val first_agent : int64 = s.agent_pid()
+    check("the agent runs", "{first_agent > 0}", "true")
+    check("a declared name nobody holds yet", reaching(bus, GATEWAY), "UnknownIdentity")
+
+    // A second program publishes; the keys of its carts are drawn from the seed.
+    val keys : array<string> = ["ada", "bob", "eve", "zoe"]
+    val first : string = s.pick(keys)
+    var second : string = s.pick(keys)
+    while second == first {
+        second = s.pick(keys)
+    }
+    io.println("drawn    the carts of the program 'shop': {first}, {second}")
+    _ = s.start("shop", ["part", "serve", "{first},{second}"])
+    s.wait_ready("shop")
+    check("the second program found the agent of the first", "{s.agent_pid()}", "{first_agent}")
+
+    val gateway : GatewayApi = bus.lookup<GatewayApi>(GATEWAY)
+    check("a call to an actor of the other program", calling(gateway, "/x"), "routed /x")
+    val who : string = await gateway.who()
+    check("16.2, r. 8: the caller is the user of the session", who, user_principal())
+    check("the carts of the other program", counting(bus, CART), "2")
+    val mine : Basket = spawn<Basket>()
+    _ = bus.connect<CartApi>(mine, kam.url("bench.cart", "driver"))
+    check("a group across two programs", counting(bus, CART), "3")
+
+    // 16.2, r. 10: an agent that stops does not stop the exchanges under way.
+    s.kill_agent()
+    check("16.2, r. 10: the agent killed, a held reference still calls", calling(gateway, "/y"), "routed /y")
+    // 16.2, r. 1, 11: the first program that needs the agent starts it again, and the agent
+    // finds its directory again from the programs.
+    _ = wait_check(s, "16.2, r. 11: the agent started again knows the names of the other program", || -> bool { return reaching(bus, GATEWAY) == "found" })
+    check("it is another agent", "{s.agent_pid() != first_agent and s.agent_pid() > 0}", "true")
+    _ = wait_check(s, "16.2, r. 11: and those of this program", || -> bool { return counting(bus, CART) == "3" })
+
+    // 16.2, r. 9: a program that stops loses its names.
+    s.kill("shop")
+    _ = wait_check(s, "16.2, r. 9: a program that stops loses its names", || -> bool { return reaching(bus, GATEWAY) == "UnknownIdentity" })
+    _ = wait_check(s, "16.2, r. 9: and those of its group", || -> bool { return counting(bus, CART) == "1" })
+    check("a call to it is unreachable", calling(gateway, "/late"), "ActorUnreachable")
+}
+
+/# 16.2, r. 3: an agent nobody uses stops after its delay; another session, of a short delay. #/
+fn scenario_s01_idle(var s : kam.testing.TestSession) {
+    val out : process.Output = s.run("visitor", ["part", "open"])
+    check("a program opens the bus and ends", "{out.code} {process.stdout_string(out).trim()}", "0 opened local {user_principal()}")
+    val started : time.Instant = time.monotonic()
+    if wait_check(s, "16.2, r. 3: the agent nobody uses stops after its delay", || -> bool { return not s.agent_listens() }) {
+        measure("S01 the agent stopped after the last program", started.elapsed().as_millis(), "ms")
+    }
+    check("and leaves no process file", "{s.agent_pid()}", "0")
+}
+
+// ---- S02: a peer of another account ---------------------------------------------------------
+
+fn scenario_s02(var s : kam.testing.TestSession) {
+    if os.platform() == "windows" {
+        skip("16.2, r. 2: the modes of the directory", "Windows gives a directory none")
+    } else {
+        // 16.2, r. 2, 7: the session is the user's alone; a directory open to other accounts
+        // is refused, by the programs and by the agent.
+        fs.set_mode(s.dir(), 493)
+        var out : process.Output = s.run("visitor", ["part", "open"])
+        check("a program refuses a session open to other accounts", "{out.code} {process.stdout_string(out).contains("is open to other accounts")}", "3 true")
+        var cmd : process.Command = s.command("kamagent", agent_beside(), ["--session", "--dir", s.dir()])
+        out = cmd.output_timeout(time.Duration.from_millis(s.durations().wait_ms))
+        check("the agent refuses it too", "{out.code} {process.stderr_string(out).contains("is open to other accounts")}", "1 true")
+        check("and opens no socket there", "{s.agent_listens()}", "false")
+        fs.set_mode(s.dir(), 448)
+    }
+    // 4.3, r. 6: the agent of a session is the node kamagent, and no other.
+    var cmd : process.Command = s.command("somebody", agent_beside(), ["--session", "--dir", s.dir()])
+    val out : process.Output = cmd.output_timeout(time.Duration.from_millis(s.durations().wait_ms))
+    check("the agent starts as the node kamagent only", "{out.code} {process.stderr_string(out).contains("is the node 'kamagent'")}", "1 true")
+
+    // 16.2, r. 8; 7.6, r. 12: a peer is the user the system names; caller() names it.
+    val bus : kam.Bus = s.bus()
+    _ = s.start("shop", ["part", "serve", "ada"])
+    s.wait_ready("shop")
+    val gateway : GatewayApi = bus.lookup<GatewayApi>(GATEWAY)
+    val who : string = await gateway.who()
+    check("7.6, r. 12: caller() names the user of the peer", who, user_principal())
+    skip("16.2, r. 7: a program of another account is refused", "the level N0 runs under one account; the refusal of a peer the system names as another user is checked by the agent at each link, and played by hand with a second account")
+}
+
+// ---- S07: the directory ---------------------------------------------------------------------
+
+fn scenario_s07(var s : kam.testing.TestSession) {
+    val bus : kam.Bus = s.bus()
+    val held : string = s.pick(["ada", "bob", "eve"])
+    val unknown : string = s.pick(["kim", "lou", "max"])
+    io.println("drawn    the cart held: {held}; the key nobody holds: {unknown}")
+    _ = s.start("shop", ["part", "serve", held])
+    s.wait_ready("shop")
+
+    // 3.3, r. 16: a publication is seen as soon as connect has returned: the program wrote
+    // that it is ready after it, and the first lookup finds it, without waiting.
+    check("3.3, r. 16: a name published is found at once", reaching(bus, GATEWAY), "found")
+    check("3.3, r. 16: and a key of a group", reaching(bus, kam.url("bench.cart", held)), "found")
+
+    // 3.3, r. 6: an unknown name is told from an unknown key.
+    check("3.3, r. 6: a name no package declares", reaching(bus, "kam:bench.nothing"), "UnknownName")
+    check("3.3, r. 6: a known name, a key nobody holds", reaching(bus, kam.url("bench.cart", unknown)), "UnknownIdentity")
+
+    // 3.3, r. 7: an identity designates one actor at most; publishing it again is refused,
+    // never a replacement.
+    var taken : string = "connected"
+    try {
+        val second : Gateway = spawn<Gateway>()
+        _ = bus.connect<GatewayApi>(second, GATEWAY)
+    } catch (e : kam.IdentityTakenException) {
+        taken = "IdentityTaken target={e.target}"
+    }
+    check("3.3, r. 7: an identity another program holds is taken", taken, "IdentityTaken target=kam://local/default/bench.gateway")
+    val mine : Basket = spawn<Basket>()
+    _ = bus.connect<CartApi>(mine, kam.url("bench.cart", unknown))
+    taken = "connected"
+    try {
+        val again : Basket = spawn<Basket>()
+        _ = bus.connect<CartApi>(again, kam.url("bench.cart", unknown))
+    } catch (e : kam.IdentityTakenException) {
+        taken = "IdentityTaken target={e.target}"
+    }
+    check("3.3, r. 7: an identity this program holds is taken", taken, "IdentityTaken target=kam://local/default/bench.cart/{unknown}")
+    var out : process.Output = s.run("taker", ["part", "take", GATEWAY])
+    check("3.3, r. 7: a third program is refused it", process.stdout_string(out).trim(), "IdentityTaken target=kam://local/default/bench.gateway")
+    val gateway : GatewayApi = bus.lookup<GatewayApi>(GATEWAY)
+    check("the first holder still serves it", calling(gateway, "/still"), "routed /still")
+
+    // 3.3, r. 16: what this program published is found at once by another program.
+    out = s.run("looker", ["part", "lookup", kam.url("bench.cart", unknown)])
+    check("3.3, r. 16: another program finds at once what this one published", process.stdout_string(out).trim(), "found")
+
+    // 3.3, r. 17: a withdrawal may be seen late, within a bound.
+    bus.disconnect(kam.url("bench.cart", unknown))
+    var started : time.Instant = time.monotonic()
+    if wait_check(s, "3.3, r. 17: a name withdrawn is no longer found, within the bound", || -> bool { return reaching(bus, kam.url("bench.cart", unknown)) == "UnknownIdentity" }) {
+        measure("S07 a disconnect seen by its program", started.elapsed().as_millis(), "ms")
+    }
+    out = s.run("looker", ["part", "lookup", kam.url("bench.cart", unknown)])
+    check("3.3, r. 17: and by another program", process.stdout_string(out).trim(), "UnknownIdentity")
+    s.kill("shop")
+    started = time.monotonic()
+    if wait_check(s, "3.3, r. 17: the names of a program that ended are withdrawn, within the bound", || -> bool { return reaching(bus, GATEWAY) == "UnknownIdentity" }) {
+        measure("S07 the end of a program seen", started.elapsed().as_millis(), "ms")
+    }
+    check("its keys too", reaching(bus, kam.url("bench.cart", held)), "UnknownIdentity")
+}
+
+// ---- A scenario, as its node runs it --------------------------------------------------------
+
+/# Plays one part of a scenario on a session of its own, which is stopped whatever happens. #/
+fn play(part : fn(kam.testing.TestSession), idle_ms : int64) {
+    var delays : struct kam.testing.Durations = kam.testing.durations()
+    if idle_ms > 0 {
+        delays.idle_ms = idle_ms
+    }
+    var s : kam.testing.TestSession = kam.testing.session(kam.testing.seed(), delays)
+    try {
+        part(s)
+    } catch (e : Exception) {
+        check("the scenario runs to its end", e.to_string(), "")
+    } finally {
+        s.stop()
+    }
+}
+
+fn run_scenario(id : string) -> int32 {
+    if not (id in scenario_ids()) {
+        io.eprintln("kam-bench: no scenario '{id}' at tier 0: {scenario_ids()}")
+        return 2
+    }
+    io.println("scenario {id}: {scenario_title(id)} ({scenario_rules(id)}), seed {kam.testing.seed()}")
+    match (id) {
+        "S01": {
+            play(scenario_s01, 0)
+            // The stop of an agent nobody uses, on a delay of its own: short, so that the
+            // scenario does not wait for the delay of the run.
+            play(scenario_s01_idle, 500)
+        }
+        "S02": play(scenario_s02, 0)
+        "S07": play(scenario_s07, 0)
+        _: {}
+    }
+    io.println("scenario {id}: {checks} checks, {failures} failed, {skips} skipped")
+    // A program that published a name listens until its process ends.
+    os.exit(failures == 0 ? 0 : 1)
+    return 0
+}

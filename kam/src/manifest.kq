@@ -1,0 +1,207 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// The published names a package declares in its manifest (specification, A.1 § 3.2): the
+// `[[bus.actor]]` elements of its `koloq.toml`. An actor is connected under a declared name
+// only (2.3, r. 15), and everything the bus knows of a name -- its kind, its package -- is
+// read here, without running any code of the package.
+module kam
+
+import encoding.toml
+
+/# The kinds of a published name (A.1 § 3.2). #/
+const KIND_SINGLE : string = "single"
+const KIND_GROUP : string = "group"
+const KIND_ON_DEMAND : string = "on-demand"
+const KIND_PRIVATE : string = "private"
+const KIND_ACTOR_POOL : string = "actor-pool"
+
+/# A published name, as a package declares it. #/
+struct Declaration {
+    /# The published name, without `kam:`. #/
+    name : string,
+    /# The actor class, relative to the module of the package: `"web.Gateway"`, `"Basket"`. #/
+    class_name : string,
+    /# The kind of the name. #/
+    kind : string,
+    /# The function that makes the actor, for an anchored actor made by the runtime; or empty. #/
+    factory : string,
+    /# The package that declares it. #/
+    package : string,
+    /# The version of that package, as its manifest gives it; empty when it gives none. #/
+    version : string,
+    /# Whether the package is a mesh package (it has a table `[mesh]`): its actors are nomads. #/
+    nomad : bool
+}
+
+/# A manifest that cannot be read: the bus of its program cannot be formed. #/
+fn manifest_fault(package : string, what : string) -> BusUnavailableException {
+    return BusUnavailableException("the manifest of the package '{package}' is refused: {what}", "", "koloq.toml of {package}")
+}
+
+fn string_key(package : string, element : encoding.toml.TomlValue, key : string, rank : int32) -> string {
+    if not element.has(key) {
+        throw manifest_fault(package, "the element {rank} of [[bus.actor]] has no key '{key}'")
+    }
+    val value : encoding.toml.TomlValue = element.get(key)
+    if not value.is_string() {
+        throw manifest_fault(package, "line {value.line()}: the key '{key}' of [[bus.actor]] is not a string")
+    }
+    return value.as_string()
+}
+
+/#
+The published names the manifest `text` declares; none when it has no `[[bus.actor]]`.
+@param package  The package, for the errors, when the manifest does not name it.
+@throws BusUnavailableException  When an element is outside what A.1 § 3.2 permits.
+#/
+fn read_manifest(package : string, text : string) -> array<struct Declaration> {
+    var declared : array<struct Declaration> = []
+    var root : encoding.toml.TomlValue = encoding.toml.toml_table()
+    try {
+        root = encoding.toml.parse(text)
+    } catch (e : encoding.toml.TomlException) {
+        throw manifest_fault(package, "it is not TOML: {e.message}")
+    }
+    var name_of_package : string = package
+    if root.has("package") and root.get("package").is_table() and root.get("package").has("name") {
+        name_of_package = root.get("package").get("name").as_string()
+    }
+    var version_of_package : string = ""
+    if root.has("package") and root.get("package").is_table() and root.get("package").has("version") and root.get("package").get("version").is_string() {
+        version_of_package = root.get("package").get("version").as_string()
+    }
+    if not root.has("bus") {
+        return declared
+    }
+    val bus : encoding.toml.TomlValue = root.get("bus")
+    if not bus.is_table() {
+        throw manifest_fault(name_of_package, "line {bus.line()}: 'bus' is not a table")
+    }
+    for var key in bus.keys() {
+        if key != "actor" {
+            throw manifest_fault(name_of_package, "line {bus.key_line(key)}: [bus] has no key '{key}': the published names are the elements of [[bus.actor]]")
+        }
+    }
+    if not bus.has("actor") {
+        return declared
+    }
+    val actors : encoding.toml.TomlValue = bus.get("actor")
+    if not actors.is_array() {
+        throw manifest_fault(name_of_package, "line {actors.line()}: 'bus.actor' is not an array of tables: write [[bus.actor]]")
+    }
+    val nomad : bool = root.has("mesh")
+    val known : array<string> = ["name", "class", "kind", "factory", "handover", "prepare", "handover_parallel", "expose"]
+    val kinds : array<string> = [KIND_SINGLE, KIND_GROUP, KIND_ON_DEMAND, KIND_PRIVATE, KIND_ACTOR_POOL]
+    for var i in 0..actors.len() {
+        val element : encoding.toml.TomlValue = actors.at(i)
+        val rank : int32 = i + 1
+        if not element.is_table() {
+            throw manifest_fault(name_of_package, "the element {rank} of 'bus.actor' is not a table")
+        }
+        for var key in element.keys() {
+            if not (key in known) {
+                throw manifest_fault(name_of_package, "line {element.key_line(key)}: [[bus.actor]] has no key '{key}'")
+            }
+        }
+        var one : struct Declaration = {
+            name: string_key(name_of_package, element, "name", rank),
+            class_name: string_key(name_of_package, element, "class", rank),
+            kind: string_key(name_of_package, element, "kind", rank),
+            factory: "",
+            package: name_of_package,
+            version: version_of_package,
+            nomad: nomad
+        }
+        val fault : string = name_fault(one.name)
+        if fault != "" {
+            throw manifest_fault(name_of_package, "line {element.key_line("name")}: '{one.name}' is not a published name: {fault}")
+        }
+        if one.class_name == "" {
+            throw manifest_fault(name_of_package, "line {element.key_line("class")}: the class of '{one.name}' is empty")
+        }
+        if not (one.kind in kinds) {
+            throw manifest_fault(name_of_package, "line {element.key_line("kind")}: the kind of '{one.name}' is '{one.kind}': it is one of \"single\", \"group\", \"on-demand\", \"private\", \"actor-pool\"")
+        }
+        if one.kind == KIND_PRIVATE and not nomad {
+            throw manifest_fault(name_of_package, "line {element.key_line("kind")}: '{one.name}' is private, and the package is not a mesh package: only a nomad is private")
+        }
+        if element.has("factory") {
+            one.factory = string_key(name_of_package, element, "factory", rank)
+        }
+        for var other in declared {
+            if other.name == one.name {
+                throw manifest_fault(name_of_package, "line {element.key_line("name")}: the name '{one.name}' is declared twice")
+            }
+            if other.class_name == one.class_name {
+                throw manifest_fault(name_of_package, "line {element.key_line("class")}: the class '{one.class_name}' is declared under two names, '{other.name}' and '{one.name}'")
+            }
+        }
+        declared.append(one)
+    }
+    return declared
+}
+
+/# Whether the published names of the program were read. #/
+var declarations_ready : bool = false
+/# The published names of the program, read once: a manifest does not change while it runs. #/
+var declarations_kept : frozen array<struct Declaration> = freeze no_declarations()
+
+fn no_declarations() -> array<struct Declaration> {
+    var none : array<struct Declaration> = []
+    return none
+}
+
+/#
+The published names the packages of the program declare, each package's in the order of its
+manifest.
+@throws BusUnavailableException  When a manifest is refused, or two packages declare one name.
+#/
+fn declarations() -> frozen array<struct Declaration> {
+    if declarations_ready {
+        return declarations_kept
+    }
+    var all : array<struct Declaration> = []
+    for var manifest in runtime_manifests() {
+        for var one in read_manifest(manifest.package, manifest.text) {
+            for var other in all {
+                if other.name == one.name {
+                    throw manifest_fault(one.package, "the name '{one.name}' is declared by the package '{other.package}' too")
+                }
+            }
+            all.append(one)
+        }
+    }
+    declarations_kept = freeze all
+    declarations_ready = true
+    return declarations_kept
+}
+
+/# The rank of the declaration of `name` in `declared`, or -1. #/
+fn declaration_of_name(declared : frozen array<struct Declaration>, name : string) -> int32 {
+    for var i in 0..declared.len() {
+        if declared[i].name == name {
+            return i
+        }
+    }
+    return -1
+}
+
+/#
+The rank of the declaration of the class the virtual machine names `runtime_class`, or -1.
+A manifest names a class relative to the module of its package (`"web.Gateway"`); the machine
+names it whole, its dots as underscores (`shop_gateway_web_Gateway`), and a class of the
+program itself by its name alone.
+#/
+fn declaration_of_class(declared : frozen array<struct Declaration>, runtime_class : string) -> int32 {
+    if runtime_class == "" {
+        return -1
+    }
+    for var i in 0..declared.len() {
+        val relative : string = declared[i].class_name.replace(".", "_")
+        if runtime_class == relative or runtime_class == declared[i].package + "_" + relative {
+            return i
+        }
+    }
+    return -1
+}

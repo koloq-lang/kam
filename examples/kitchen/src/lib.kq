@@ -1,0 +1,44 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+/#
+The kitchen of the bakery example: two actors a package publishes on the bus, an oven that
+is one for the whole session, and a pool of bakers its manifest declares.
+#/
+module kitchen
+
+import kam
+
+export actor interface OvenApi {
+    fn bake(item : string) -> string
+    fn baked() -> int32
+}
+
+export actor interface BakerApi {
+    fn knead(flour : int32) -> string
+}
+
+/# The oven: a single. It bakes for whoever calls, and counts what it baked. #/
+export actor class Oven extends kam.BusActor implements OvenApi {
+    private var count : int32 = 0
+
+    fn bake(item : string) var -> string {
+        self.count = self.count + 1
+        return "{item} baked for {self.caller().principal}"
+    }
+
+    fn baked() -> int32 {
+        return self.count
+    }
+}
+
+/# A baker of the pool. #/
+export actor class Baker extends kam.BusActor implements BakerApi {
+    fn knead(flour : int32) -> string {
+        return "{flour} g of dough"
+    }
+}
+
+/# The factory the manifest names for the pool: one baker. #/
+export fn new_baker() -> Baker {
+    return spawn<Baker>()
+}

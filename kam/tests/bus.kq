@@ -1,0 +1,553 @@
+/#
+The bus of a process (specification, 2.3; A.13 § 2): what `open` gives, and each verb by the
+kind of the name. The published names are those of tests/fixtures/resources: `shop`, a
+package of anchored actors, and `ledger`, a mesh package.
+#/
+program bus_test
+
+import test
+import time
+import lang.actor
+import kam
+
+actor interface GatewayApi {
+    fn route(path : string) -> string
+}
+
+actor interface CartApi {
+    fn add(item : string)
+    fn count() -> int32
+}
+
+actor interface LedgerApi {
+    fn total() -> int64
+}
+
+actor class Gateway extends kam.BusActor implements GatewayApi {
+    fn route(path : string) -> string {
+        return "routed " + path
+    }
+}
+
+actor class Basket extends kam.BusActor implements CartApi {
+    private var items : int32 = 0
+
+    fn add(item : string) var {
+        self.items = self.items + 1
+    }
+
+    fn count() -> int32 {
+        return self.items
+    }
+}
+
+actor class SessionHolder extends kam.BusActor implements CartApi {
+    fn add(item : string) {
+    }
+
+    fn count() -> int32 {
+        return 0
+    }
+}
+
+actor class Compiler extends kam.BusActor implements GatewayApi {
+    fn route(path : string) -> string {
+        return path
+    }
+}
+
+/# A class no manifest declares. #/
+actor class Stray extends kam.BusActor implements GatewayApi {
+    fn route(path : string) -> string {
+        return path
+    }
+}
+
+actor class Entry extends kam.Nomad implements LedgerApi {
+    fn total() -> int64 {
+        return 0
+    }
+}
+
+actor class Vault extends kam.Nomad implements LedgerApi {
+    fn total() -> int64 {
+        return 0
+    }
+}
+
+fn process_bus() -> kam.Bus {
+    return kam.open(kam.Scope.PROCESS)
+}
+
+/# What `connect` raises, as a text; "connected" when it raises nothing. #/
+fn connecting(actor : kam.BusActor, url : string) -> string {
+    val bus = process_bus()
+    try {
+        _ = bus.connect<GatewayApi>(actor, url)
+    } catch (e : kam.NameMismatchException) {
+        return "NameMismatch declared={e.declared}"
+    } catch (e : kam.WrongKindException) {
+        return "WrongKind kind={e.kind} verb={e.verb}"
+    } catch (e : kam.AlreadyConnectedException) {
+        return "AlreadyConnected target={e.target}"
+    } catch (e : kam.IdentityTakenException) {
+        return "IdentityTaken target={e.target}"
+    } catch (e : kam.ContractNotImplementedException) {
+        return "ContractNotImplemented contract={e.contract}"
+    } catch (e : kam.RefusedException) {
+        return "Refused reason={cast<int32>(e.reason)}"
+    } catch (e : kam.OtherBusException) {
+        return "OtherBus bus={e.bus} other_bus={e.other_bus}"
+    } catch (e : kam.InvalidUrlException) {
+        return "InvalidUrl"
+    }
+    return "connected"
+}
+
+/# What a verb that gives a reference raises, as a text; "found" when it raises nothing. #/
+fn reaching(verb : string, url : string) -> string {
+    val bus = process_bus()
+    try {
+        if verb == "get" {
+            _ = bus.get<CartApi>(url)
+        } else if verb == "lookup" {
+            _ = bus.lookup<CartApi>(url)
+        } else if verb == "resolve" {
+            _ = bus.resolve<CartApi>(url)
+        } else if verb == "instances" {
+            _ = bus.instances<CartApi>(url)
+        } else if verb == "count" {
+            _ = bus.count(url)
+        } else if verb == "describe" {
+            _ = bus.describe(url)
+        } else {
+            bus.disconnect(url)
+        }
+    } catch (e : kam.UnknownNameException) {
+        return "UnknownName target={e.target}"
+    } catch (e : kam.UnknownIdentityException) {
+        return "UnknownIdentity target={e.target}"
+    } catch (e : kam.WrongKindException) {
+        return "WrongKind kind={e.kind} verb={e.verb}"
+    } catch (e : kam.ContractNotImplementedException) {
+        return "ContractNotImplemented contract={e.contract} target={e.target}"
+    } catch (e : kam.NoNodeException) {
+        return "NoNode constraint={e.constraint}"
+    } catch (e : kam.OtherBusException) {
+        return "OtherBus bus={e.bus} other_bus={e.other_bus}"
+    } catch (e : kam.InvalidUrlException) {
+        return "InvalidUrl"
+    } catch (e : kam.InvalidCursorException) {
+        return "InvalidCursor"
+    }
+    return "found"
+}
+
+/# Withdraws what a test connected, so that the next one starts from an empty directory. #/
+fn forget(urls : array<string>) {
+    val bus = process_bus()
+    for var url in urls {
+        try {
+            bus.disconnect(url)
+        } catch (e : kam.UnknownIdentityException) {
+        }
+    }
+}
+
+/# Stops an actor, and waits until it is stopped: a stop is asked, then takes place. #/
+fn stop_and_wait(actor : Actor) {
+    _ = lang.actor.stop(actor)
+    val deadline : time.Deadline = time.Deadline.after(time.Duration.from_millis(5000))
+    while lang.actor.alive(actor) and not deadline.expired() {
+        time.sleep(time.Duration.from_millis(1))
+    }
+    test.assert_false(lang.actor.alive(actor))
+}
+
+// ---- open ---------------------------------------------------------------------------
+
+fn opening_the_place() -> string {
+    try {
+        _ = kam.open()
+    } catch (e : kam.BusUnavailableException) {
+        return "BusUnavailable clusters={e.clusters.len()}"
+    }
+    return "opened"
+}
+
+fn opening_a_scope(scope : enum kam.Scope) -> string {
+    try {
+        _ = kam.open(scope)
+    } catch (e : kam.BusUnavailableException) {
+        return "BusUnavailable"
+    }
+    return "opened"
+}
+
+fn opening_a_context(context : string) -> string {
+    try {
+        _ = kam.open(context)
+    } catch (e : kam.UnknownContextException) {
+        return "UnknownContext context={e.context}"
+    }
+    return "opened"
+}
+
+fn test_the_bus_of_the_process_is_given_when_asked_for() {
+    val bus = kam.open(kam.Scope.PROCESS)
+    test.assert_eq<string>(bus.name(), "process")
+    test.assert_true(bus.scope() == kam.Scope.PROCESS)
+}
+
+fn test_no_silent_fallback_to_the_bus_of_the_process() {
+    test.assert_eq<string>(opening_the_place(), "BusUnavailable clusters=0")
+    test.assert_eq<string>(opening_a_scope(kam.Scope.SESSION), "BusUnavailable")
+    test.assert_eq<string>(opening_a_scope(kam.Scope.CLUSTER), "BusUnavailable")
+    test.assert_eq<string>(opening_a_context("prod"), "UnknownContext context=prod")
+}
+
+fn test_the_bus_acts_as_the_program() {
+    val who : struct kam.Caller = process_bus().caller()
+    test.assert_true(who.kind == kam.CallerKind.PROGRAM)
+    test.assert_eq<string>(who.namespace, "default")
+    test.assert_eq<string>(who.application, "")
+    test.assert_eq<string>(who.actor, "")
+    // Two packages of the program declare names: neither is "the" package of the program.
+    test.assert_eq<string>(who.package, "")
+}
+
+// ---- connect ------------------------------------------------------------------------
+
+fn test_an_actor_is_connected_and_reached() {
+    val bus = process_bus()
+    var g = bus.connect<GatewayApi>(spawn<Gateway>(), "kam:shop.gateway")
+    var answer : string = await g.route("/a")
+    test.assert_eq<string>(answer, "routed /a")
+    test.assert_eq<string>(kam.url_of(g), "kam://process/default/shop.gateway")
+    var found = bus.lookup<GatewayApi>("kam:shop.gateway")
+    test.assert_true(found == g)
+    var named = bus.get<GatewayApi>("kam://process/default/shop.gateway")
+    test.assert_true(named == g)
+    var in_space = bus.resolve<GatewayApi>("kam:/default/shop.gateway")
+    test.assert_true(in_space == g)
+    forget(["kam:shop.gateway"])
+}
+
+fn test_the_bus_is_named_in_any_case() {
+    val bus = process_bus()
+    var g = bus.connect<GatewayApi>(spawn<Gateway>(), "kam://PROCESS/default/shop.gateway")
+    test.assert_eq<string>(kam.url_of(g), "kam://process/default/shop.gateway")
+    forget(["kam:shop.gateway"])
+}
+
+fn test_connect_only_under_the_declared_name() {
+    test.assert_eq<string>(connecting(spawn<Gateway>(), "kam:cart/ada"), "NameMismatch declared=shop.gateway")
+    test.assert_eq<string>(connecting(spawn<Gateway>(), "kam:nowhere"), "NameMismatch declared=shop.gateway")
+    test.assert_eq<string>(connecting(spawn<Stray>(), "kam:shop.gateway"), "NameMismatch declared=")
+    test.assert_eq<string>(reaching("lookup", "kam:shop.gateway"), "UnknownIdentity target=kam://process/default/shop.gateway")
+}
+
+fn test_connect_by_the_kind_of_the_name() {
+    test.assert_eq<string>(connecting(spawn<SessionHolder>(), "kam:shop.session/s1"), "WrongKind kind=on-demand verb=get")
+    test.assert_eq<string>(connecting(spawn<Compiler>(), "kam:forge.compile"), "WrongKind kind=actor-pool verb=get")
+    test.assert_eq<string>(connecting(spawn<Vault>(), "kam:ledger.vault"), "WrongKind kind=private verb=create")
+    test.assert_eq<string>(connecting(spawn<Basket>(), "kam:cart"), "WrongKind kind=group verb=connect")
+    test.assert_eq<string>(connecting(spawn<Gateway>(), "kam:shop.gateway/one"), "WrongKind kind=single verb=connect")
+}
+
+fn test_connect_once_and_one_holder() {
+    val bus = process_bus()
+    val first : Gateway = spawn<Gateway>()
+    _ = bus.connect<GatewayApi>(first, "kam:shop.gateway")
+    test.assert_eq<string>(connecting(first, "kam:shop.gateway"), "AlreadyConnected target=kam://process/default/shop.gateway")
+    test.assert_eq<string>(connecting(spawn<Gateway>(), "kam:shop.gateway"), "IdentityTaken target=kam://process/default/shop.gateway")
+    forget(["kam:shop.gateway"])
+}
+
+fn test_connect_under_a_contract_the_class_holds() {
+    test.assert_eq<string>(connecting(spawn<Basket>(), "kam:cart/ada"), "ContractNotImplemented contract=GatewayApi")
+    // Refused before the actor is on the bus.
+    test.assert_eq<string>(reaching("lookup", "kam:cart/ada"), "UnknownIdentity target=kam://process/default/cart/ada")
+}
+
+fn test_connect_in_its_own_namespace_on_its_own_bus() {
+    test.assert_eq<string>(connecting(spawn<Gateway>(), "kam:/shop2/shop.gateway"), "Refused reason={cast<int32>(kam.RefusalReason.NAMESPACE)}")
+    test.assert_eq<string>(connecting(spawn<Gateway>(), "kam://prod.acme.example/default/shop.gateway"), "OtherBus bus=process other_bus=prod.acme.example")
+    test.assert_eq<string>(connecting(spawn<Gateway>(), "kam:Shop.gateway"), "InvalidUrl")
+    test.assert_eq<string>(connecting(spawn<Gateway>(), "shop.gateway"), "InvalidUrl")
+}
+
+// ---- lookup, get, resolve -------------------------------------------------------------
+
+fn test_lookup_by_the_kind_of_the_name() {
+    val bus = process_bus()
+    var ada = bus.connect<CartApi>(spawn<Basket>(), kam.url("cart", "ada"))
+    test.assert_true(bus.lookup<CartApi>("kam:cart/ada") == ada)
+    test.assert_eq<string>(reaching("lookup", "kam:cart/bob"), "UnknownIdentity target=kam://process/default/cart/bob")
+    test.assert_eq<string>(reaching("lookup", "kam:cart"), "WrongKind kind=group verb=instances")
+    test.assert_eq<string>(reaching("lookup", "kam:shop.gateway"), "UnknownIdentity target=kam://process/default/shop.gateway")
+    test.assert_eq<string>(reaching("lookup", "kam:shop.gateway/x"), "WrongKind kind=single verb=lookup")
+    test.assert_eq<string>(reaching("lookup", "kam:shop.session/s1"), "WrongKind kind=on-demand verb=get")
+    test.assert_eq<string>(reaching("lookup", "kam:forge.compile"), "WrongKind kind=actor-pool verb=get")
+    test.assert_eq<string>(reaching("lookup", "kam:ledger.vault"), "WrongKind kind=private verb=create")
+    test.assert_eq<string>(reaching("lookup", "kam:nowhere"), "UnknownName target=kam://process/default/nowhere")
+    forget(["kam:cart/ada"])
+}
+
+fn test_a_name_of_another_namespace_is_an_unknown_name() {
+    val bus = process_bus()
+    _ = bus.connect<CartApi>(spawn<Basket>(), "kam:cart/ada")
+    test.assert_eq<string>(reaching("lookup", "kam:/shop2/cart/ada"), "UnknownName target=kam://process/shop2/cart/ada")
+    test.assert_eq<string>(reaching("get", "kam:/shop2/cart/ada"), "UnknownName target=kam://process/shop2/cart/ada")
+    test.assert_eq<string>(reaching("lookup", "kam://local/default/cart/ada"), "OtherBus bus=process other_bus=local")
+    forget(["kam:cart/ada"])
+}
+
+fn test_the_contract_is_checked_at_the_verb() {
+    val bus = process_bus()
+    _ = bus.connect<GatewayApi>(spawn<Gateway>(), "kam:shop.gateway")
+    test.assert_eq<string>(reaching("lookup", "kam:shop.gateway"), "ContractNotImplemented contract=CartApi target=kam://process/default/shop.gateway")
+    test.assert_eq<string>(reaching("get", "kam:shop.gateway"), "ContractNotImplemented contract=CartApi target=kam://process/default/shop.gateway")
+    forget(["kam:shop.gateway"])
+}
+
+fn test_get_by_the_kind_of_the_name() {
+    val bus = process_bus()
+    var ada = bus.connect<CartApi>(spawn<Basket>(), "kam:cart/ada")
+    test.assert_true(bus.get<CartApi>("kam:cart/ada") == ada)
+    test.assert_eq<string>(reaching("get", "kam:cart"), "WrongKind kind=group verb=instances")
+    test.assert_eq<string>(reaching("get", "kam:ledger.vault"), "WrongKind kind=private verb=create")
+    test.assert_eq<string>(reaching("get", "kam:forge.compile/k"), "WrongKind kind=actor-pool verb=get")
+    test.assert_eq<string>(reaching("get", "kam:shop.session"), "WrongKind kind=on-demand verb=get")
+    // What this version cannot do yet: a reference to an actor that is not there.
+    test.assert_eq<string>(reaching("get", "kam:cart/bob"), "UnknownIdentity target=kam://process/default/cart/bob")
+    test.assert_eq<string>(reaching("get", "kam:nowhere/x"), "UnknownName target=kam://process/default/nowhere/x")
+    test.assert_eq<string>(reaching("get", "kam:shop.session/s1"), "NoNode constraint=factory")
+    test.assert_eq<string>(reaching("get", "kam:forge.compile"), "NoNode constraint=factory")
+    forget(["kam:cart/ada"])
+}
+
+fn test_resolve_chooses_the_verb() {
+    val bus = process_bus()
+    var ada = bus.connect<CartApi>(spawn<Basket>(), "kam:cart/ada")
+    test.assert_true(bus.resolve<CartApi>("kam:cart/ada") == ada)
+    test.assert_eq<string>(reaching("resolve", "kam:cart"), "WrongKind kind=group verb=instances")
+    test.assert_eq<string>(reaching("resolve", "kam:shop.session/s1"), "NoNode constraint=factory")
+    test.assert_eq<string>(reaching("resolve", "kam:nowhere"), "UnknownName target=kam://process/default/nowhere")
+    forget(["kam:cart/ada"])
+}
+
+// ---- a group --------------------------------------------------------------------------
+
+fn test_two_keys_two_actors() {
+    val bus = process_bus()
+    var upper = bus.connect<CartApi>(spawn<Basket>(), kam.url("cart", "Ada"))
+    var lower = bus.connect<CartApi>(spawn<Basket>(), kam.url("cart", "ada"))
+    test.assert_true(upper != lower)
+    lower.add("book")
+    var in_lower : int32 = await lower.count()
+    var in_upper : int32 = await upper.count()
+    test.assert_eq<int32>(in_lower, 1)
+    test.assert_eq<int32>(in_upper, 0)
+    // The same key, written in two ways, is one identity.
+    test.assert_true(bus.lookup<CartApi>("kam:cart/%61da") == lower)
+    forget(["kam:cart/Ada", "kam:cart/ada"])
+}
+
+fn test_a_key_is_any_text() {
+    val bus = process_bus()
+    val url : string = kam.url("cart", "ada@acme.com/2026")
+    test.assert_eq<string>(url, "kam:cart/ada%40acme.com%2F2026")
+    var cart = bus.connect<CartApi>(spawn<Basket>(), url)
+    test.assert_eq<string>(kam.url_of(cart), "kam://process/default/cart/ada%40acme.com%2F2026")
+    test.assert_true(bus.lookup<CartApi>(kam.url_of(cart)) == cart)
+    forget([url])
+}
+
+fn test_the_instances_of_a_group_by_pages() {
+    val bus = process_bus()
+    val keys : array<string> = ["bob", "ada", "Ada", "zo\u0x00E9", "ada@acme.com"]
+    var urls : array<string> = []
+    for var key in keys {
+        val url : string = kam.url("cart", key)
+        _ = bus.connect<CartApi>(spawn<Basket>(), url)
+        urls.append(url)
+    }
+    test.assert_eq<int64>(bus.count("kam:cart"), 5)
+
+    val all = bus.instances<CartApi>("kam:cart")
+    test.assert_eq<int32>(all.items.len(), 5)
+    test.assert_eq<string>(all.next, "")
+    // In the order of the keys.
+    test.assert_eq<string>(kam.url_of(all.items[0]), "kam://process/default/cart/Ada")
+    test.assert_eq<string>(kam.url_of(all.items[1]), "kam://process/default/cart/ada")
+    test.assert_eq<string>(kam.url_of(all.items[2]), "kam://process/default/cart/ada%40acme.com")
+    test.assert_eq<string>(kam.url_of(all.items[3]), "kam://process/default/cart/bob")
+    test.assert_eq<string>(kam.url_of(all.items[4]), "kam://process/default/cart/zo%C3%A9")
+
+    // By pages of two: no instance twice, none missed.
+    var seen : array<string> = []
+    var page = bus.instances<CartApi>("kam:cart", "", 2)
+    test.assert_eq<int32>(page.items.len(), 2)
+    test.assert_eq<string>(page.next, "ada")
+    var pages : int32 = 1
+    for var one in page.items {
+        seen.append(kam.url_of(one))
+    }
+    while page.next != "" {
+        page = bus.instances<CartApi>("kam:cart", page.next, 2)
+        pages += 1
+        for var one in page.items {
+            seen.append(kam.url_of(one))
+        }
+    }
+    test.assert_eq<int32>(pages, 3)
+    test.assert_eq<int32>(seen.len(), 5)
+    test.assert_eq<string>(seen[2], "kam://process/default/cart/ada%40acme.com")
+    test.assert_eq<string>(seen[4], "kam://process/default/cart/zo%C3%A9")
+
+    val after_bob = bus.instances<CartApi>("kam:cart", "bob")
+    test.assert_eq<int32>(after_bob.items.len(), 1)
+    forget(urls)
+    test.assert_eq<int64>(bus.count("kam:cart"), 0)
+    test.assert_eq<int32>(bus.instances<CartApi>("kam:cart").items.len(), 0)
+}
+
+fn test_only_a_group_is_listed() {
+    test.assert_eq<string>(reaching("instances", "kam:shop.gateway"), "WrongKind kind=single verb=lookup")
+    test.assert_eq<string>(reaching("instances", "kam:shop.session"), "WrongKind kind=on-demand verb=get")
+    test.assert_eq<string>(reaching("instances", "kam:forge.compile"), "WrongKind kind=actor-pool verb=get")
+    test.assert_eq<string>(reaching("instances", "kam:ledger.vault"), "WrongKind kind=private verb=create")
+    test.assert_eq<string>(reaching("instances", "kam:nowhere"), "UnknownName target=kam://process/default/nowhere")
+    test.assert_eq<string>(reaching("instances", "kam:cart/ada"), "InvalidUrl")
+    test.assert_eq<string>(reaching("count", "kam:shop.gateway"), "WrongKind kind=single verb=lookup")
+    test.assert_eq<string>(reaching("count", "kam:shop.session"), "WrongKind kind=on-demand verb=get")
+    test.assert_eq<string>(reaching("count", "kam:nowhere"), "UnknownName target=kam://process/default/nowhere")
+    test.assert_eq<string>(reaching("count", "kam:cart/ada"), "InvalidUrl")
+}
+
+fn listing_after(after : string) -> string {
+    try {
+        _ = process_bus().instances<CartApi>("kam:cart", after)
+    } catch (e : kam.InvalidCursorException) {
+        return "InvalidCursor target={e.target}"
+    }
+    return "listed"
+}
+
+fn test_a_page_follows_a_value_a_page_gave() {
+    test.assert_eq<string>(listing_after("%zz"), "InvalidCursor target=kam://process/default/cart")
+    test.assert_eq<string>(listing_after("a/b"), "InvalidCursor target=kam://process/default/cart")
+    test.assert_eq<string>(listing_after("ada"), "listed")
+}
+
+fn test_the_instances_under_their_contract() {
+    val bus = process_bus()
+    _ = bus.connect<LedgerApi>(spawn<Entry>(), "kam:ledger.entry/e1")
+    test.assert_eq<string>(reaching("instances", "kam:ledger.entry"), "ContractNotImplemented contract=CartApi target=kam://process/default/ledger.entry/e1")
+    stop_and_wait(bus.lookup<LedgerApi>("kam:ledger.entry/e1"))
+}
+
+// ---- disconnect -----------------------------------------------------------------------
+
+fn test_disconnect_withdraws_the_identity() {
+    val bus = process_bus()
+    val first : Gateway = spawn<Gateway>()
+    var g = bus.connect<GatewayApi>(first, "kam:shop.gateway")
+    bus.disconnect("kam:shop.gateway")
+    test.assert_eq<string>(reaching("lookup", "kam:shop.gateway"), "UnknownIdentity target=kam://process/default/shop.gateway")
+    test.assert_eq<string>(reaching("disconnect", "kam:shop.gateway"), "UnknownIdentity target=kam://process/default/shop.gateway")
+    test.assert_eq<string>(reaching("disconnect", "kam:nowhere"), "UnknownName target=kam://process/default/nowhere")
+    // The actor lives on, without an identity; the name is free for another, or for it again.
+    var answer : string = await g.route("/b")
+    test.assert_eq<string>(answer, "routed /b")
+    var second = bus.connect<GatewayApi>(spawn<Gateway>(), "kam:shop.gateway")
+    test.assert_true(second != g)
+    bus.disconnect("kam:shop.gateway")
+    test.assert_eq<string>(connecting(first, "kam:shop.gateway"), "connected")
+    forget(["kam:shop.gateway"])
+}
+
+fn test_an_actor_stopped_for_good_loses_its_identity() {
+    val bus = process_bus()
+    var g = bus.connect<GatewayApi>(spawn<Gateway>(), "kam:shop.gateway")
+    stop_and_wait(g)
+    test.assert_eq<string>(reaching("lookup", "kam:shop.gateway"), "UnknownIdentity target=kam://process/default/shop.gateway")
+    test.assert_eq<string>(connecting(spawn<Gateway>(), "kam:shop.gateway"), "connected")
+    forget(["kam:shop.gateway"])
+}
+
+fn test_a_nomad_is_not_disconnected() {
+    val bus = process_bus()
+    var entry = bus.connect<LedgerApi>(spawn<Entry>(), "kam:ledger.entry/e2")
+    test.assert_eq<string>(reaching("disconnect", "kam:ledger.entry/e2"), "WrongKind kind=group verb=")
+    test.assert_true(bus.lookup<LedgerApi>("kam:ledger.entry/e2") == entry)
+    stop_and_wait(entry)
+}
+
+// ---- describe -------------------------------------------------------------------------
+
+fn test_what_the_directory_says_of_a_name() {
+    val bus = process_bus()
+    val cart : struct kam.NameInfo = bus.describe("kam:cart")
+    test.assert_eq<string>(cart.name, "cart")
+    test.assert_eq<string>(cart.kind, "group")
+    test.assert_eq<string>(cart.package, "shop")
+    test.assert_false(cart.nomad)
+    val entry : struct kam.NameInfo = bus.describe("kam:ledger.entry/e1")
+    test.assert_eq<string>(entry.kind, "group")
+    test.assert_eq<string>(entry.package, "ledger")
+    test.assert_true(entry.nomad)
+    test.assert_eq<string>(bus.describe("kam:shop.gateway").kind, "single")
+    test.assert_eq<string>(bus.describe("kam:shop.session").kind, "on-demand")
+    test.assert_eq<string>(bus.describe("kam:forge.compile").kind, "actor-pool")
+    test.assert_eq<string>(bus.describe("kam:ledger.vault").kind, "private")
+    test.assert_eq<string>(reaching("describe", "kam:nowhere"), "UnknownName target=kam://process/default/nowhere")
+    test.assert_eq<string>(reaching("describe", "kam:/shop2/cart"), "UnknownName target=kam://process/shop2/cart")
+}
+
+// ---- url_of ---------------------------------------------------------------------------
+
+fn url_of_a_stray() -> string {
+    try {
+        _ = kam.url_of(spawn<Stray>())
+    } catch (e : NoIdentityException) {
+        return "NoIdentity"
+    }
+    return "an URL"
+}
+
+fn test_an_actor_without_identity_has_no_url() {
+    test.assert_eq<string>(url_of_a_stray(), "NoIdentity")
+}
+
+fn main() -> int32 {
+    var runner : test.TestRunner = test.TestRunner()
+    runner.add("the bus of the process is given when asked for", test_the_bus_of_the_process_is_given_when_asked_for)
+    runner.add("no silent fallback to the bus of the process", test_no_silent_fallback_to_the_bus_of_the_process)
+    runner.add("the bus acts as the program", test_the_bus_acts_as_the_program)
+    runner.add("an actor is connected and reached", test_an_actor_is_connected_and_reached)
+    runner.add("the bus is named in any case", test_the_bus_is_named_in_any_case)
+    runner.add("connect: only under the declared name", test_connect_only_under_the_declared_name)
+    runner.add("connect: by the kind of the name", test_connect_by_the_kind_of_the_name)
+    runner.add("connect: once, and one holder", test_connect_once_and_one_holder)
+    runner.add("connect: under a contract the class holds", test_connect_under_a_contract_the_class_holds)
+    runner.add("connect: in its own namespace, on its own bus", test_connect_in_its_own_namespace_on_its_own_bus)
+    runner.add("lookup: by the kind of the name", test_lookup_by_the_kind_of_the_name)
+    runner.add("a name of another namespace is an unknown name", test_a_name_of_another_namespace_is_an_unknown_name)
+    runner.add("the contract is checked at the verb", test_the_contract_is_checked_at_the_verb)
+    runner.add("get: by the kind of the name", test_get_by_the_kind_of_the_name)
+    runner.add("resolve chooses the verb", test_resolve_chooses_the_verb)
+    runner.add("two keys, two actors", test_two_keys_two_actors)
+    runner.add("a key is any text", test_a_key_is_any_text)
+    runner.add("the instances of a group, by pages", test_the_instances_of_a_group_by_pages)
+    runner.add("only a group is listed", test_only_a_group_is_listed)
+    runner.add("a page follows a value a page gave", test_a_page_follows_a_value_a_page_gave)
+    runner.add("the instances under their contract", test_the_instances_under_their_contract)
+    runner.add("disconnect withdraws the identity", test_disconnect_withdraws_the_identity)
+    runner.add("an actor stopped for good loses its identity", test_an_actor_stopped_for_good_loses_its_identity)
+    runner.add("a nomad is not disconnected", test_a_nomad_is_not_disconnected)
+    runner.add("what the directory says of a name", test_what_the_directory_says_of_a_name)
+    runner.add("an actor without identity has no URL", test_an_actor_without_identity_has_no_url)
+    return runner.run_and_report()
+}

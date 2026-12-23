@@ -1,0 +1,93 @@
+/# The functions that build an actor URL (specification, 3.2), run by `koloq test`. #/
+program url_test
+
+import test
+import kam
+
+fn key_reason(name : string, key : string) -> string {
+    try {
+        _ = kam.url(name, key)
+    } catch (e : kam.InvalidUrlException) {
+        return e.reason
+    }
+    return "no exception"
+}
+
+fn name_reason(name : string) -> string {
+    try {
+        _ = kam.url(name)
+    } catch (e : kam.InvalidUrlException) {
+        return e.reason
+    }
+    return "no exception"
+}
+
+fn space_reason(space : string, name : string) -> string {
+    try {
+        _ = kam.url_in(space, name)
+    } catch (e : kam.InvalidUrlException) {
+        return e.reason
+    }
+    return "no exception"
+}
+
+fn test_a_name_and_a_key() {
+    test.assert_eq<string>(kam.url("cart", "ada"), "kam:cart/ada")
+    test.assert_eq<string>(kam.url("media.player", "salon"), "kam:media.player/salon")
+    test.assert_eq<string>(kam.url("media.player"), "kam:media.player")
+}
+
+fn test_the_key_is_escaped() {
+    test.assert_eq<string>(kam.url("cart", "ada@acme.com"), "kam:cart/ada%40acme.com")
+    test.assert_eq<string>(kam.url("doc", "acme/2026"), "kam:doc/acme%2F2026")
+    test.assert_eq<string>(kam.url("cart", "a-b.c_d~e"), "kam:cart/a-b.c_d~e")
+    test.assert_eq<string>(kam.url("cart", "Ada"), "kam:cart/Ada")
+}
+
+fn test_a_dot_key_is_escaped_whole() {
+    test.assert_eq<string>(kam.url("cart", "."), "kam:cart/%2E")
+    test.assert_eq<string>(kam.url("cart", ".."), "kam:cart/%2E%2E")
+    test.assert_eq<string>(kam.url("cart", "..."), "kam:cart/...")
+}
+
+fn test_the_key_is_put_in_nfc() {
+    // "Jose", then the combining acute accent: one character once in the form NFC.
+    test.assert_eq<string>(kam.url("user", "Jose\u0x0301"), "kam:user/Jos%C3%A9")
+    test.assert_eq<string>(kam.url("user", "Jos\u0x00E9"), "kam:user/Jos%C3%A9")
+}
+
+fn test_a_key_outside_the_grammar() {
+    test.assert_eq<string>(key_reason("cart", ""), "the key is empty")
+    test.assert_eq<string>(key_reason("cart", "x".repeat(513)), "the key has more than 512 bytes")
+    test.assert_eq<int32>(kam.url("cart", "x".repeat(512)).len(), 521)
+    test.assert_eq<string>(key_reason("cart", "a\u0x0378"), "the key has a character Unicode has not assigned")
+}
+
+fn test_a_name_outside_the_grammar() {
+    test.assert_eq<string>(key_reason("Cart", "ada"), "in the name, the segment 'Cart' does not start with a lowercase ASCII letter")
+    test.assert_eq<string>(name_reason("caRt"), "in the name, the segment 'caRt' has an uppercase letter")
+    test.assert_eq<string>(name_reason("media..player"), "in the name, an empty segment")
+    test.assert_eq<string>(name_reason("media/player"), "in the name, the segment 'media/player' has a character that is not a lowercase ASCII letter, a digit, '_' or '-'")
+    test.assert_eq<string>(name_reason(""), "the name is empty")
+    test.assert_eq<string>(name_reason("a".repeat(129)), "the name has more than 128 characters")
+    test.assert_eq<string>(kam.url("a1_b-c.d2"), "kam:a1_b-c.d2")
+}
+
+fn test_another_namespace() {
+    test.assert_eq<string>(kam.url_in("shop2", "cart", "ada"), "kam:/shop2/cart/ada")
+    test.assert_eq<string>(kam.url_in("ops", "audit"), "kam:/ops/audit")
+    test.assert_eq<string>(space_reason("shop.two", "cart"), "in the namespace, the segment 'shop.two' has a character that is not a lowercase ASCII letter, a digit, '_' or '-'")
+    test.assert_eq<string>(space_reason("s".repeat(64), "cart"), "the namespace has more than 63 characters")
+}
+
+fn main() -> int32 {
+    var runner : test.TestRunner = test.TestRunner()
+    runner.add("a name and a key", test_a_name_and_a_key)
+    runner.add("the key is escaped", test_the_key_is_escaped)
+    runner.add("a key '.' or '..' is escaped whole", test_a_dot_key_is_escaped_whole)
+    runner.add("the key is put in the form NFC", test_the_key_is_put_in_nfc)
+    runner.add("a key outside the grammar", test_a_key_outside_the_grammar)
+    runner.add("a name outside the grammar", test_a_name_outside_the_grammar)
+    runner.add("another namespace", test_another_namespace)
+    return runner.run_and_report()
+}

@@ -1,0 +1,22 @@
+# The manifest of a mesh package (it has a table [mesh]): its actors are nomads.
+[package]
+name = "ledger"
+version = "1.0.0"
+targets = ["kqs"]
+
+[mesh]
+
+[[bus.actor]]
+name = "ledger.book"
+class = "Book"
+kind = "single"
+
+[[bus.actor]]
+name = "ledger.entry"
+class = "Entry"
+kind = "group"
+
+[[bus.actor]]
+name = "ledger.vault"
+class = "Vault"
+kind = "private"

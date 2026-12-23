@@ -1,0 +1,9 @@
+[package]
+name = "shop"
+version = "1.0.0"
+
+[[bus.actor]]
+name = "shop.session"
+class = "SessionHolder"
+kind = "on-demand"
+create = "make_session"

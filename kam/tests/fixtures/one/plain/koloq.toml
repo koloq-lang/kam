@@ -1,0 +1,4 @@
+# A package that publishes no name.
+[package]
+name = "plain"
+version = "1.0.0"

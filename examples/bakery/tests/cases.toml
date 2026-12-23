@@ -1,0 +1,12 @@
+# The test reads the manifests the build deployed for the two packages of the application
+# (resources/<package>/koloq.toml beside the programs), and plays the application's programs.
+
+[[case]]
+id = "bakery"
+program = "bakery"
+vm_args = ["--host", "--node", "driver"]
+timeout = 180
+env = { KOLOQ_RESOURCE_PATH = "{bin}/resources" }
+
+[case.expect]
+stdout_contains = ["6 cases: 6 PASS, 0 FAIL, 0 ERROR, 0 SKIP"]

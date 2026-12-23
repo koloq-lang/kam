@@ -1,0 +1,185 @@
+# The tests of the bus read the manifests of tests/fixtures/resources, as a program reads
+# those its packages deploy with their resources.
+
+[[case]]
+id = "bus"
+program = "bus"
+env = { KOLOQ_RESOURCE_PATH = "{suite}/fixtures/resources" }
+
+[[case]]
+id = "actor"
+program = "actor"
+env = { KOLOQ_RESOURCE_PATH = "{suite}/fixtures/resources" }
+
+# The measures, the health and the journal; then with the test hooks of the bench on, which
+# kam_test_hooks shows (19.4, r. 4 bis).
+
+[[case]]
+id = "telemetry"
+program = "telemetry"
+env = { KOLOQ_RESOURCE_PATH = "{suite}/fixtures/resources" }
+
+[[case]]
+id = "telemetry-test-hooks"
+program = "telemetry"
+env = { KOLOQ_RESOURCE_PATH = "{suite}/fixtures/resources", KAM_TEST_HOOKS = "1" }
+
+# The bus of a session: the scenarios S01 and S02 at the level N0. The program is a node, and
+# starts itself again as the other programs and as the agent.
+
+[[case]]
+id = "session"
+program = "session"
+vm_args = ["--host", "--node", "driver"]
+timeout = 180
+env = { KOLOQ_RESOURCE_PATH = "{suite}/fixtures/session" }
+
+[case.expect]
+stdout_contains = ["session: every check passed"]
+stdout_lacks = ["FAILED"]
+
+# A program that is no node joins no session: `open` says how to start it.
+
+[[case]]
+id = "session-not-a-node"
+program = "session"
+args = ["open"]
+env = { KOLOQ_RESOURCE_PATH = "{suite}/fixtures/session", KAM_SESSION_DIR = "{run}/never-made" }
+
+[case.expect]
+code = 3
+stdout_text = "BusUnavailable: the program is not a node: the bus of a session is joined by a program started as one, kqvm --host --node NAME\n"
+
+# The file of the agent is read strictly (A.7 § 1.4): the agent does not start.
+
+[[case]]
+id = "agent-file-unknown-key"
+program = "session"
+vm_args = ["--host", "--node", "kamagent"]
+args = ["--session", "--dir", "{run}", "--file", "{suite}/fixtures/agent/unknown-key.toml"]
+
+[case.expect]
+code = 1
+stderr_contains = ["is refused: line 6: [session] has no key 'idel'"]
+
+[[case]]
+id = "agent-file-roles"
+program = "session"
+vm_args = ["--host", "--node", "kamagent"]
+args = ["--session", "--dir", "{run}", "--file", "{suite}/fixtures/agent/roles.toml"]
+
+[case.expect]
+code = 1
+stderr_contains = ["is refused: line 4: the key 'roles' of [session] is not served by this version"]
+
+[[case]]
+id = "agent-file-machine"
+program = "session"
+vm_args = ["--host", "--node", "kamagent"]
+args = ["--session", "--dir", "{run}", "--file", "{suite}/fixtures/agent/machine.toml"]
+
+[case.expect]
+code = 1
+stderr_contains = ["line 3: the mode \"machine\" is not held by this version"]
+
+[[case]]
+id = "agent-usage"
+program = "session"
+args = ["--session", "--idle"]
+
+[case.expect]
+code = 2
+stderr_contains = ["usage: kamagent --session"]
+
+# The manifests a bus is formed from: one directory of fixtures per case.
+
+[[case]]
+id = "manifest-one"
+program = "manifest"
+env = { KOLOQ_RESOURCE_PATH = "{suite}/fixtures/one" }
+
+[case.expect]
+stdout_text = "opened: the program's package is 'solo'\ncart: group, declared by solo\n"
+
+[[case]]
+id = "manifest-none"
+program = "manifest"
+env = { KOLOQ_RESOURCE_PATH = "{suite}/fixtures/none" }
+
+[case.expect]
+stdout_text = "opened: the program's package is ''\ncart: unknown name\n"
+
+[[case]]
+id = "manifest-refused-kind"
+program = "manifest"
+env = { KOLOQ_RESOURCE_PATH = "{suite}/fixtures/refused-kind" }
+
+[case.expect]
+stdout_text = "the manifest of the package 'shop' is refused: line 8: the kind of 'cart' is 'workers': it is one of \"single\", \"group\", \"on-demand\", \"private\", \"actor-pool\"\n"
+
+[[case]]
+id = "manifest-refused-name"
+program = "manifest"
+env = { KOLOQ_RESOURCE_PATH = "{suite}/fixtures/refused-name" }
+
+[case.expect]
+stdout_text = "the manifest of the package 'shop' is refused: line 6: 'Cart' is not a published name: in the name, the segment 'Cart' does not start with a lowercase ASCII letter\n"
+
+[[case]]
+id = "manifest-refused-key"
+program = "manifest"
+env = { KOLOQ_RESOURCE_PATH = "{suite}/fixtures/refused-key" }
+
+[case.expect]
+stdout_text = "the manifest of the package 'shop' is refused: line 9: [[bus.actor]] has no key 'create'\n"
+
+[[case]]
+id = "manifest-refused-table"
+program = "manifest"
+env = { KOLOQ_RESOURCE_PATH = "{suite}/fixtures/refused-table" }
+
+[case.expect]
+stdout_text = "the manifest of the package 'shop' is refused: line 5: [bus] has no key 'actors': the published names are the elements of [[bus.actor]]\n"
+
+[[case]]
+id = "manifest-refused-private"
+program = "manifest"
+env = { KOLOQ_RESOURCE_PATH = "{suite}/fixtures/refused-private" }
+
+[case.expect]
+stdout_text = "the manifest of the package 'shop' is refused: line 8: 'shop.vault' is private, and the package is not a mesh package: only a nomad is private\n"
+
+[[case]]
+id = "manifest-refused-class"
+program = "manifest"
+env = { KOLOQ_RESOURCE_PATH = "{suite}/fixtures/refused-class" }
+
+[case.expect]
+stdout_text = "the manifest of the package 'shop' is refused: line 12: the class 'Basket' is declared under two names, 'cart' and 'basket'\n"
+
+[[case]]
+id = "manifest-refused-missing"
+program = "manifest"
+env = { KOLOQ_RESOURCE_PATH = "{suite}/fixtures/refused-missing" }
+
+[case.expect]
+stdout_text = "the manifest of the package 'shop' is refused: the element 1 of [[bus.actor]] has no key 'class'\n"
+
+[[case]]
+id = "manifest-refused-twice"
+program = "manifest"
+env = { KOLOQ_RESOURCE_PATH = "{suite}/fixtures/refused-twice" }
+
+[case.expect]
+stdout_text = "the manifest of the package 'store' is refused: the name 'cart' is declared by the package 'shop' too\n"
+
+# The bench at tier 0, kam.testing: the delays and the seed come from the run.
+
+[[case]]
+id = "testing"
+program = "testing"
+timeout = 120
+env = { KAM_TEST_WAIT = "1500ms", KAM_TEST_IDLE = "2min", KAM_TEST_SEED = "42" }
+
+[case.expect]
+stdout_contains = ["10 cases: 10 PASS, 0 FAIL, 0 ERROR, 0 SKIP"]

@@ -1,0 +1,29 @@
+[package]
+name = "kam-bench"
+version = "0.1.0"
+description = "The benches of the Koloq Actor Mesh: local, multi, soak"
+license = "MIT OR Apache-2.0"
+authors = ["Koloq contributors"]
+targets = ["kqx"]
+
+[dependencies]
+kam = { path = "../kam" }
+
+[resolution]
+allow_global_libs = false
+
+# The package deploys its manifest: the programs of the bench's sessions read from it the
+# names they publish on the bus `local`.
+[resources]
+dir = "."
+include = ["/koloq.toml"]
+
+[[bus.actor]]
+name = "bench.gateway"
+class = "Gateway"
+kind = "single"
+
+[[bus.actor]]
+name = "bench.cart"
+class = "Basket"
+kind = "group"

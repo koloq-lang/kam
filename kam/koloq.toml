@@ -1,0 +1,13 @@
+[package]
+name = "kam"
+version = "0.1.0"
+description = "The Koloq Actor Mesh: actors placed, called and supervised across machines"
+license = "MIT OR Apache-2.0"
+authors = ["Koloq contributors"]
+targets = ["kqs"]
+
+[dependencies]
+metrics = { path = "../compat/metrics" }
+
+[resolution]
+allow_global_libs = false

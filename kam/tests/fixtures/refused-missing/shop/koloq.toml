@@ -1,0 +1,7 @@
+[package]
+name = "shop"
+version = "1.0.0"
+
+[[bus.actor]]
+name = "cart"
+kind = "group"

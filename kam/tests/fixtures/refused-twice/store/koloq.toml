@@ -1,0 +1,8 @@
+[package]
+name = "store"
+version = "1.0.0"
+
+[[bus.actor]]
+name = "cart"
+class = "Trolley"
+kind = "single"

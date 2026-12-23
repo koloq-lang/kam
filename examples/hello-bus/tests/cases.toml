@@ -1,0 +1,12 @@
+# The test reads the manifest the build deployed for the package (resources/hello_bus/koloq.toml
+# beside the programs), and plays the example's programs.
+
+[[case]]
+id = "hello_bus"
+program = "hello_bus"
+vm_args = ["--host", "--node", "driver"]
+timeout = 180
+env = { KOLOQ_RESOURCE_PATH = "{bin}/resources" }
+
+[case.expect]
+stdout_contains = ["4 cases: 4 PASS, 0 FAIL, 0 ERROR, 0 SKIP"]

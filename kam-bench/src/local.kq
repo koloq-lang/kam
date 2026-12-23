@@ -1,0 +1,344 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// `kam-bench local`: the bench at the level N0, on the machine it runs on (proposition 6,
+// § 2.5). It starts each scenario as a node of its own, under the seed and the delays of the
+// pass, gathers what it printed, and writes the report of the pass -- a text and a JSON, in a
+// directory named by its date, out of the repository. It only starts, gathers and compares:
+// what a scenario proves is in the scenario.
+program kam_bench
+
+import datetime
+import encoding.json
+import fs
+import io
+import io.file
+import os
+import path
+import process
+import sys
+import time
+import kam
+
+/# The options of a pass (a class: a struct that holds an array does not cross a `var` parameter well). #/
+class LocalOptions {
+    var seed : uint64 = 0
+    var wait : string = "20s"
+    var idle : string = "5s"
+    var limit : string = "3min"
+    var limit_ms : int64 = 180000
+    var report_root : string = ""
+    var scenarios : array<string> = []
+
+    fn init() {
+    }
+}
+
+/# What a scenario gave. #/
+class Outcome {
+    val id : string
+    var result : string = ""
+    var code : int32 = 0
+    var checks : int32 = 0
+    var failed : int32 = 0
+    var skipped : int32 = 0
+    var duration_ms : int64 = 0
+    var failures : array<string> = []
+    var skips : array<string> = []
+    var measures : array<string> = []
+    var log : string = ""
+
+    fn init(id : string) {
+        self.id = id
+    }
+}
+
+/# Where the reports go by default: `KAM_BENCH_REPORTS`, else `kam/bench` under `$KOLOQ_HOME` (`~/.koloq`). #/
+fn default_report_root() -> string {
+    val named : string = os.get_env_or("KAM_BENCH_REPORTS", "")
+    if named != "" {
+        return named
+    }
+    var home : string = os.get_env_or("KOLOQ_HOME", "")
+    if home == "" {
+        home = path.Path.create(sys.home_dir()).join(".koloq").to_string()
+    }
+    return path.Path.create(home).join("kam").join("bench").to_string()
+}
+
+/# A duration of an option, in milliseconds; 0 when it is none, or not above zero. #/
+fn duration_option(text : string) -> int64 {
+    try {
+        val ms : int64 = time.span(text)
+        if ms > 0 {
+            return ms
+        }
+    } catch (e : time.TimeException) {
+    }
+    return 0
+}
+
+/# Parses the arguments of `local`; the problem, as a text, when they are refused. #/
+fn parse_local(args : array<string>, var options : LocalOptions) -> string {
+    var i : int32 = 0
+    while i < args.len() {
+        val a : string = args[i]
+        if a == "--seed" or a == "--wait" or a == "--idle" or a == "--limit" or a == "--report" {
+            if i + 1 >= args.len() {
+                return "{a} needs a value"
+            }
+            val v : string = args[i + 1]
+            i += 2
+            if a == "--seed" {
+                try {
+                    options.seed = cast<uint64>(v)
+                } catch (e : TypeCastException) {
+                    return "--seed is a number, not '{v}'"
+                }
+                if options.seed == 0 {
+                    return "--seed is a number above zero"
+                }
+                continue
+            }
+            if a == "--report" {
+                options.report_root = v
+                continue
+            }
+            val ms : int64 = duration_option(v)
+            if ms == 0 {
+                return "{a} is a duration above zero, such as 30s or 2min, not '{v}'"
+            }
+            if a == "--wait" {
+                options.wait = v
+            } else if a == "--idle" {
+                options.idle = v
+            } else {
+                options.limit = v
+                options.limit_ms = ms
+            }
+            continue
+        }
+        if a.starts_with("-") {
+            return "no option {a}"
+        }
+        val id : string = a.upper()
+        if not (id in scenario_ids()) {
+            return "no scenario '{a}' at tier 0: {scenario_ids()}"
+        }
+        if not (id in options.scenarios) {
+            options.scenarios.append(id)
+        }
+        i += 1
+    }
+    if options.scenarios.is_empty() {
+        options.scenarios = scenario_ids()
+    }
+    return ""
+}
+
+/# This program, by an absolute path: the scenarios start it again from their own directory. #/
+fn bench_program() -> string {
+    val own : string = os.args()[0]
+    if path.Path.create(own).is_absolute() {
+        return own
+    }
+    return path.Path.create(fs.cwd()).join(own).to_string()
+}
+
+/# Runs one scenario as the node `bench-<id>`, and reads what it printed. #/
+fn run_one(id : string, options : LocalOptions) -> Outcome {
+    var outcome : Outcome = Outcome(id)
+    var cmd : process.Command = process.Command.create("kqvm")
+    _ = cmd.arg("--host")
+    _ = cmd.arg("--node")
+    _ = cmd.arg("bench-" + id.lower())
+    _ = cmd.arg(bench_program())
+    _ = cmd.arg("scenario")
+    _ = cmd.arg(id)
+    _ = cmd.env("KAM_TEST_SEED", "{options.seed}")
+    _ = cmd.env("KAM_TEST_WAIT", options.wait)
+    _ = cmd.env("KAM_TEST_IDLE", options.idle)
+    _ = cmd.stdin(process.Stdio.NULL)
+    val started : time.Instant = time.monotonic()
+    try {
+        val out : process.Output = cmd.output_timeout(time.Duration.from_millis(options.limit_ms))
+        outcome.code = out.code
+        outcome.log = process.stdout_string(out)
+        val err : string = process.stderr_string(out)
+        if err.trim() != "" {
+            outcome.log = outcome.log + "-- its error output:\n" + err
+        }
+    } catch (e : process.ProcessTimeoutException) {
+        outcome.code = -1
+        outcome.result = "timeout"
+        outcome.log = "the scenario ran past the limit of {options.limit}: it was killed\n"
+    } catch (e : process.ProcessException) {
+        outcome.code = -1
+        outcome.result = "error"
+        outcome.log = "the scenario cannot be started: {e.message}\n"
+    }
+    outcome.duration_ms = started.elapsed().as_millis()
+    for var line in outcome.log.split("\n") {
+        if line.starts_with("ok ") {
+            outcome.checks += 1
+        } else if line.starts_with("FAILED ") {
+            outcome.checks += 1
+            outcome.failed += 1
+            outcome.failures.append(line[6:line.len()].trim())
+        } else if line.starts_with("skipped ") {
+            outcome.skipped += 1
+            outcome.skips.append(line[7:line.len()].trim())
+        } else if line.starts_with("measure ") {
+            outcome.measures.append(line[7:line.len()].trim())
+        }
+    }
+    if outcome.result == "" {
+        if outcome.code == 0 and outcome.failed == 0 and outcome.checks > 0 {
+            outcome.result = "passed"
+        } else {
+            outcome.result = "failed"
+            if outcome.failed == 0 {
+                outcome.failures.append("the scenario ended with the exit status {outcome.code}")
+            }
+        }
+    }
+    return outcome
+}
+
+fn the_host() -> string {
+    try {
+        return sys.hostname()
+    } catch (e : sys.SysException) {
+    }
+    return "unknown"
+}
+
+/# The command that plays the pass again, under the same seed and delays. #/
+fn replay_of(options : LocalOptions) -> string {
+    return "kam-bench local --seed {options.seed} --wait {options.wait} --idle {options.idle} --limit {options.limit} {options.scenarios.join(" ")}"
+}
+
+fn strings_json(items : array<string>) -> encoding.json.JsonValue {
+    var list = encoding.json.json_array()
+    for var item in items {
+        list.push(encoding.json.json_string(item))
+    }
+    return list
+}
+
+fn report_json(options : LocalOptions, outcomes : array<Outcome>, started : string, verdict : string) -> string {
+    var root = encoding.json.json_object()
+    root.set("bench", encoding.json.json_string("local"))
+    root.set("version", encoding.json.json_string(kam.version()))
+    root.set("level", encoding.json.json_string("N0"))
+    var machine = encoding.json.json_object()
+    machine.set("host", encoding.json.json_string(the_host()))
+    machine.set("platform", encoding.json.json_string(os.platform()))
+    machine.set("cpus", encoding.json.json_int(cast<int64>(sys.cpu_count())))
+    root.set("machine", machine)
+    root.set("seed", encoding.json.json_int(cast<int64>(options.seed)))
+    var delays = encoding.json.json_object()
+    delays.set("wait", encoding.json.json_string(options.wait))
+    delays.set("idle", encoding.json.json_string(options.idle))
+    delays.set("limit", encoding.json.json_string(options.limit))
+    root.set("durations", delays)
+    root.set("started", encoding.json.json_string(started))
+    root.set("replay", encoding.json.json_string(replay_of(options)))
+    var list = encoding.json.json_array()
+    for var o in outcomes {
+        var one = encoding.json.json_object()
+        one.set("scenario", encoding.json.json_string(o.id))
+        one.set("title", encoding.json.json_string(scenario_title(o.id)))
+        one.set("rules", encoding.json.json_string(scenario_rules(o.id)))
+        one.set("level", encoding.json.json_string("N0"))
+        one.set("result", encoding.json.json_string(o.result))
+        one.set("checks", encoding.json.json_int(cast<int64>(o.checks)))
+        one.set("failed", encoding.json.json_int(cast<int64>(o.failed)))
+        one.set("skipped", encoding.json.json_int(cast<int64>(o.skipped)))
+        one.set("duration_ms", encoding.json.json_int(o.duration_ms))
+        one.set("failures", strings_json(o.failures))
+        one.set("skips", strings_json(o.skips))
+        one.set("measures", strings_json(o.measures))
+        one.set("log", encoding.json.json_string("{o.id}.log"))
+        list.push(one)
+    }
+    root.set("scenarios", list)
+    root.set("result", encoding.json.json_string(verdict))
+    return encoding.json.stringify_pretty(root, 2) + "\n"
+}
+
+fn report_text(options : LocalOptions, outcomes : array<Outcome>, started : string, verdict : string) -> string {
+    var t : string = "kam-bench local {kam.version()}: level N0, on {the_host()} ({os.platform()}), {started}\n"
+    t = t + "seed {options.seed}; durations: wait {options.wait}, idle {options.idle}, limit {options.limit}\n\n"
+    for var o in outcomes {
+        t = t + "{o.id}  {o.result:<7s}  {o.checks} checks, {o.failed} failed, {o.skipped} skipped, {o.duration_ms} ms  -- {scenario_title(o.id)} ({scenario_rules(o.id)})\n"
+        for var f in o.failures {
+            t = t + "      FAILED   {f}\n"
+        }
+        for var k in o.skips {
+            t = t + "      skipped  {k}\n"
+        }
+        for var m in o.measures {
+            t = t + "      measure  {m}\n"
+        }
+    }
+    t = t + "\n{verdict}"
+    if verdict != "passed" {
+        t = t + ": play it again with\n  {replay_of(options)}"
+    }
+    return t + "\n"
+}
+
+/# `kam-bench local`: the pass, its report; 0 when every scenario passed, 1 when one failed, 2 for a usage error. #/
+fn run_local(args : array<string>) -> int32 {
+    var options : LocalOptions = LocalOptions()
+    options.seed = kam.testing.seed()
+    options.report_root = default_report_root()
+    val refused : string = parse_local(args, options)
+    if refused != "" {
+        io.eprintln("kam-bench local: {refused}")
+        return usage()
+    }
+    val now : datetime.DateTime = datetime.DateTime.now()
+    val started : string = now.to_iso8601()
+    // A pass played again in the same second keeps the report of the first.
+    val base : string = path.Path.create(options.report_root).join("{now.format("%Y%m%d-%H%M%S")}-local-{options.seed}").to_string()
+    var dir : string = base
+    var n : int32 = 1
+    while fs.exists(dir) {
+        n += 1
+        dir = "{base}-{n}"
+    }
+    io.println("kam-bench local: level N0, seed {options.seed}, scenarios {options.scenarios.join(" ")}")
+    var outcomes : array<Outcome> = []
+    var verdict : string = "passed"
+    for var id in options.scenarios {
+        val o : Outcome = run_one(id, options)
+        io.println("{id}  {o.result:<7s}  {o.checks} checks, {o.failed} failed, {o.skipped} skipped, {o.duration_ms} ms")
+        for var f in o.failures {
+            io.println("      FAILED   {f}")
+        }
+        if o.result != "passed" {
+            verdict = "failed"
+        }
+        outcomes.append(o)
+    }
+    try {
+        fs.mkdir_all(dir)
+        for var o in outcomes {
+            io.file.write_file(path.Path.create(dir).join("{o.id}.log").to_string(), o.log)
+        }
+        io.file.write_file(path.Path.create(dir).join("report.txt").to_string(), report_text(options, outcomes, started, verdict))
+        io.file.write_file(path.Path.create(dir).join("report.json").to_string(), report_json(options, outcomes, started, verdict))
+        io.println("report: {dir}")
+    } catch (e : Exception) {
+        io.eprintln("kam-bench local: the report cannot be written in {dir}: {e.message}")
+        return 1
+    }
+    if verdict != "passed" {
+        io.println("failed: play it again with  {replay_of(options)}")
+        return 1
+    }
+    io.println("passed")
+    return 0
+}

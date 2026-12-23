@@ -1,0 +1,415 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// The store of `metrics`: what the natives of the VM keep in Koloq (vm/src/native/
+// metrics_natives.c, after b37), kept here by one actor of the program, `__Store`, registered
+// under `__STORE_NAME`. Every function below stands for the native of its name.
+//
+// A making and an update are messages without a reply: they never wait, as a measure taken in
+// a hook must not (b37 lets an actor that waits in `onAfterMessage` begin its next message).
+// So the numbers of a family and of a series are not given by the store but computed where
+// they are made -- a fingerprint of the name, and of the family and the values -- and the store
+// learns them from the message that makes them. A `Counter` holds these two numbers only: held
+// in a module `val`, it is read by every actor, which b37 allows for numbers and not for an
+// array of another heap. A reading waits for the store's answer.
+module metrics
+
+import hash
+import lang.actor
+
+/# The name the store is registered under in `lang.actor`. #/
+const __STORE_NAME : string = "koloq.metrics.store"
+/# What the store holds at most, as the native's store. #/
+const __MAX_FAMILIES : int32 = 4096
+const __MAX_SERIES : int32 = 65536
+/# The largest whole number written in full: 2^53. #/
+const __WHOLE_MAX : float64 = 9007199254740992.0
+const __FLOAT_MAX : float64 = 1.7976931348623157e308
+/# The probes of `metrics.health`, as its natives number them. #/
+const __READY : int32 = 0
+const __LIVE : int32 = 1
+
+/# A metric of the store: its name, kind, help, labels and bounds, and its series in order. #/
+struct __Family {
+    name : string,
+    kind : int32,
+    help : string,
+    labels : array<string>,
+    bounds : array<float64>,
+    series : array<int64>
+}
+
+/# A series: its family, its label values, its value; for a histogram, its buckets, sum and count. #/
+struct __Series {
+    family : int64,
+    values : array<string>,
+    value : float64,
+    buckets : array<int64>,
+    sum : float64,
+    count : int64
+}
+
+/# A probe's state of one component, for `metrics.health`. #/
+struct __Probe {
+    component : string,
+    ok : bool,
+    reason : string
+}
+
+/# `s` with `\` and a line break escaped, and `"` too in a label value (format 0.0.4). #/
+fn __escaped(s : string, quote : bool) -> string {
+    var out : string = s.replace("\\", "\\\\").replace("\n", "\\n")
+    if quote {
+        out = out.replace("\"", "\\\"")
+    }
+    return out
+}
+
+/#
+A number as the format writes it: a whole number under 2^53 in full (`100`, not `1e+02`),
+another as Koloq writes it; `+Inf`, `-Inf`, `NaN`.
+#/
+fn __number(v : float64) -> string {
+    if v != v {
+        return "NaN"
+    }
+    if v > __FLOAT_MAX {
+        return "+Inf"
+    }
+    if v < -__FLOAT_MAX {
+        return "-Inf"
+    }
+    if v > -__WHOLE_MAX and v < __WHOLE_MAX {
+        val whole : int64 = cast<int64>(v)
+        if cast<float64>(whole) == v {
+            return "{whole}"
+        }
+    }
+    return "{v}"
+}
+
+/# The labels of a line: `{a="x",b="y"}`, with `extra` (`le="0.5"`) last; "" with none. #/
+fn __label_text(names : array<string>, values : array<string>, extra : string) -> string {
+    var parts : array<string> = []
+    for var i in 0..names.len() {
+        parts.append("{names[i]}=\"{__escaped(values[i], true)}\"")
+    }
+    if extra != "" {
+        parts.append(extra)
+    }
+    if parts.len() == 0 {
+        return ""
+    }
+    return "{{" + parts.join(",") + "}}"
+}
+
+/#
+The store: the metrics and the probes of the program, one actor for every actor of the
+program. It calls no actor: nothing it does waits.
+#/
+actor class __Store extends Actor {
+    private var families : array<struct __Family> = []
+    private var by_name : map<string, int64> = {}
+    private var by_number : map<int64, int32> = {}
+    private var all_series : array<struct __Series> = []
+    private var by_series : map<int64, int32> = {}
+    private var ready : array<struct __Probe> = []
+    private var live : array<struct __Probe> = []
+
+    /# `metrics_register`: a family made once, under its number; another form of a name made is dropped. #/
+    fn register(family : int64, name : string, kind : int32, help : string, label_names : array<string>, bounds : array<float64>) var {
+        if family in self.by_number or name in self.by_name or self.families.len() >= __MAX_FAMILIES {
+            return
+        }
+        var one : struct __Family = { name: name, kind: kind, help: help, labels: label_names, bounds: bounds, series: [] }
+        self.by_number[family] = self.families.len()
+        self.by_name[name] = cast<int64>(self.families.len())
+        self.families.append(one)
+    }
+
+    /# `metrics_series`: the series of a family for these values, under its number; dropped when it cannot be made. #/
+    fn declare(series : int64, family : int64, values : array<string>) var {
+        if series in self.by_series or not (family in self.by_number) or self.all_series.len() >= __MAX_SERIES {
+            return
+        }
+        val f : int32 = self.by_number[family]
+        if values.len() != self.families[f].labels.len() {
+            return
+        }
+        var buckets : array<int64> = []
+        for var i in 0..self.families[f].bounds.len() {
+            buckets.append(0)
+        }
+        var one : struct __Series = { family: cast<int64>(f), values: values, value: 0.0, buckets: buckets, sum: 0.0, count: 0 }
+        self.by_series[series] = self.all_series.len()
+        self.families[f].series.append(cast<int64>(self.all_series.len()))
+        self.all_series.append(one)
+    }
+
+    /# The rank of a series by its number; -1 for one not made. #/
+    fn rank(series : int64) -> int32 {
+        if series in self.by_series {
+            return self.by_series[series]
+        }
+        return -1
+    }
+
+    /# `metrics_add`. #/
+    fn add(series : int64, delta : float64) var {
+        val s : int32 = self.rank(series)
+        if s >= 0 {
+            self.all_series[s].value = self.all_series[s].value + delta
+        }
+    }
+
+    /# `metrics_set`. #/
+    fn set(series : int64, value : float64) var {
+        val s : int32 = self.rank(series)
+        if s >= 0 {
+            self.all_series[s].value = value
+        }
+    }
+
+    /# `metrics_observe`: the first bucket whose bound the value is not over; past the last, `+Inf` alone. #/
+    fn observe(series : int64, value : float64) var {
+        val s : int32 = self.rank(series)
+        if s < 0 {
+            return
+        }
+        val bounds : array<float64> = self.families[cast<int32>(self.all_series[s].family)].bounds
+        for var i in 0..bounds.len() {
+            if value <= bounds[i] {
+                self.all_series[s].buckets[i] = self.all_series[s].buckets[i] + 1
+                break
+            }
+        }
+        self.all_series[s].sum = self.all_series[s].sum + value
+        self.all_series[s].count = self.all_series[s].count + 1
+    }
+
+    /# `metrics_value`: a value; the count of a histogram. #/
+    fn value(series : int64) -> float64 {
+        val s : int32 = self.rank(series)
+        if s < 0 {
+            return 0.0
+        }
+        val one : struct __Series = self.all_series[s]
+        if self.families[cast<int32>(one.family)].kind == __HISTOGRAM {
+            return cast<float64>(one.count)
+        }
+        return one.value
+    }
+
+    /# `metrics_text`: every family, in the text exposition format 0.0.4. #/
+    fn text() var -> string {
+        self.read_vm()
+        var out : string = ""
+        for var family in self.families {
+            out = out + "# HELP {family.name} {__escaped(family.help, false)}\n"
+            out = out + "# TYPE {family.name} {__kind_name(family.kind)}\n"
+            for var id in family.series {
+                val s : struct __Series = self.all_series[cast<int32>(id)]
+                if family.kind != __HISTOGRAM {
+                    out = out + family.name + __label_text(family.labels, s.values, "") + " " + __number(s.value) + "\n"
+                    continue
+                }
+                var cumulated : int64 = 0
+                for var i in 0..family.bounds.len() {
+                    cumulated = cumulated + s.buckets[i]
+                    out = out + family.name + "_bucket" + __label_text(family.labels, s.values, "le=\"{__number(family.bounds[i])}\"") + " {cumulated}\n"
+                }
+                out = out + family.name + "_bucket" + __label_text(family.labels, s.values, "le=\"+Inf\"") + " {s.count}\n"
+                out = out + family.name + "_sum" + __label_text(family.labels, s.values, "") + " " + __number(s.sum) + "\n"
+                out = out + family.name + "_count" + __label_text(family.labels, s.values, "") + " {s.count}\n"
+            }
+        }
+        return out
+    }
+
+    /#
+    The VM's metrics `register_vm` asked for, read now from `lang.actor`: what b37 tells of
+    the actors (`lang.vm.metrics()` comes after it). The collections are not told: their
+    families stay at 0.
+    #/
+    fn read_vm() var {
+        if not (__VM_HEAP_SIZE in self.by_name) {
+            return
+        }
+        var actors : int64 = 0
+        var heap_size : int64 = 0
+        var heap_used : int64 = 0
+        var waiting : int64 = 0
+        var longest : int64 = 0
+        for var one in lang.actor.list() {
+            val info : lang.actor.ActorInfo = lang.actor.info_of(one)
+            if not info.is_alive() {
+                continue
+            }
+            actors = actors + 1
+            heap_size = heap_size + info.heap_size()
+            heap_used = heap_used + info.heap_used()
+            val size : int64 = cast<int64>(info.mailbox_size())
+            waiting = waiting + size
+            if size > longest {
+                longest = size
+            }
+        }
+        self.set_named(__VM_HEAP_SIZE, cast<float64>(heap_size))
+        self.set_named("koloq_vm_heap_used_bytes", cast<float64>(heap_used))
+        self.set_named("koloq_vm_actors", cast<float64>(actors))
+        self.set_named("koloq_vm_heaps_held", cast<float64>(lang.actor.heaps_held()))
+        self.set_named("koloq_vm_mailbox_messages", cast<float64>(waiting))
+        self.set_named("koloq_vm_mailbox_max_messages", cast<float64>(longest))
+    }
+
+    fn set_named(name : string, v : float64) var {
+        val series : int64 = __series_number(__family_number(name), [])
+        self.declare(series, __family_number(name), [])
+        self.set(series, v)
+    }
+
+    /# `health_set`: the last state of a component; liveness has one, unnamed. #/
+    fn health_set(probe : int32, component : string, ok : bool, reason : string) var {
+        var one : struct __Probe = { component: component, ok: ok, reason: reason }
+        if probe == __LIVE {
+            self.live = [one]
+            return
+        }
+        for var i in 0..self.ready.len() {
+            if self.ready[i].component == component {
+                self.ready[i] = one
+                return
+            }
+        }
+        self.ready.append(one)
+    }
+
+    /# `health_report`: one line per component, `ok \t component \t reason`. #/
+    fn health_report(probe : int32) -> string {
+        var out : string = ""
+        val probes : array<struct __Probe> = probe == __LIVE ? self.live : self.ready
+        for var one in probes {
+            out = out + (one.ok ? "1" : "0") + "\t" + one.component.replace("\t", " ").replace("\n", " ") + "\t" + one.reason.replace("\t", " ").replace("\n", " ") + "\n"
+        }
+        return out
+    }
+}
+
+fn __kind_name(kind : int32) -> string {
+    if kind == __COUNTER {
+        return "counter"
+    }
+    if kind == __GAUGE {
+        return "gauge"
+    }
+    return "histogram"
+}
+
+/# The store of the program: the one registered, else one made now. #/
+fn __store() -> __Store {
+    if lang.actor.has(__STORE_NAME) {
+        return cast<__Store>(lang.actor.lookup(__STORE_NAME))
+    }
+    var made : __Store = spawn<__Store>()
+    try {
+        lang.actor.register(__STORE_NAME, made)
+    } catch (e : ActorException) {
+        // Another actor made one first: that one is the store.
+        _ = lang.actor.stop(made)
+        return cast<__Store>(lang.actor.lookup(__STORE_NAME))
+    }
+    return made
+}
+
+/# The number of a family: a fingerprint of its name, 0 or more. #/
+fn __family_number(name : string) -> int64 {
+    return cast<int64>(hash.fnv1a_string(name) >> 1)
+}
+
+/# The number of a series: a fingerprint of its family and its values, 0 or more. #/
+fn __series_number(family : int64, values : array<string>) -> int64 {
+    var key : string = "{family}"
+    for var v in values {
+        key = key + "\x1f" + v
+    }
+    return cast<int64>(hash.fnv1a_string(key) >> 1)
+}
+
+/#
+What this heap made: each metric's form by name, its count of labels by number, and the series
+it sent to the store. A name made again in another form is refused here; what another heap
+made is checked by the store alone.
+#/
+var __forms : map<string, string> = {}
+var __label_counts : map<int64, int32> = {}
+var __declared : map<int64, bool> = {}
+
+/# `metrics_register`, without a wait: the family's number; -1 when this heap made the name otherwise. #/
+fn __register(name : string, kind : int32, help : string, label_names : array<string>, bounds : array<float64>) -> int64 {
+    var form : string = "{kind}"
+    for var label in label_names {
+        form = form + "\x1f" + label
+    }
+    for var b in bounds {
+        form = form + "\x1e{b}"
+    }
+    val family : int64 = __family_number(name)
+    if name in __forms {
+        if __forms[name] != form {
+            return -1
+        }
+        return family
+    }
+    __forms[name] = form
+    __label_counts[family] = label_names.len()
+    __store().register(family, name, kind, help, clone label_names, clone bounds)
+    return family
+}
+
+/# `metrics_series`, without a wait: the series' number; -4 for the wrong count of values. #/
+fn __series(family : int64, label_values : array<string>) -> int64 {
+    if family in __label_counts and __label_counts[family] != label_values.len() {
+        return -4
+    }
+    val series : int64 = __series_number(family, label_values)
+    if not (series in __declared) {
+        __declared[series] = true
+        __store().declare(series, family, clone label_values)
+    }
+    return series
+}
+
+fn __add(series : int64, delta : float64) {
+    __store().add(series, delta)
+}
+
+fn __set(series : int64, value : float64) {
+    __store().set(series, value)
+}
+
+fn __observe(series : int64, value : float64) {
+    __store().observe(series, value)
+}
+
+fn __value(series : int64) -> float64 {
+    var store : __Store = __store()
+    val v : float64 = await store.value(series)
+    return v
+}
+
+fn __text() -> string {
+    var store : __Store = __store()
+    val out : string = await store.text()
+    return out
+}
+
+/# For `metrics.health`: the natives `health_set` and `health_report`. #/
+export fn __health_set(probe : int32, component : string, ok : bool, reason : string) {
+    __store().health_set(probe, component, ok, reason)
+}
+
+export fn __health_report(probe : int32) -> string {
+    var store : __Store = __store()
+    val out : string = await store.health_report(probe)
+    return out
+}

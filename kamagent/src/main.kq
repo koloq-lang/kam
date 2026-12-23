@@ -1,0 +1,14 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+/#
+kamagent: the agent of the Koloq Actor Mesh. This version has its mode "session": the agent
+of a user's session, which holds the directory of the bus `local` (`kam.run_agent`).
+#/
+program kamagent
+
+import os
+import kam
+
+fn main() -> int32 {
+    return kam.run_agent(os.args())
+}

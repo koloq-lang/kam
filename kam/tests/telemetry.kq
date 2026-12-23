@@ -1,0 +1,323 @@
+/#
+The measures, the health and the journal of tier 0 (specification, 13.2, r. 29 to 36; 13.1):
+the series of r. 31 a `BusActor` feeds by itself, their labels, the collection point
+(`/metrics`, `/livez`, `/readyz`) and the entries the runtime writes. The published names are
+those of tests/fixtures/resources (`shop`, version 1.0.0).
+#/
+program telemetry_test
+
+import test
+import fs
+import fs.temp
+import io.file
+import net.http
+import net.url
+import os
+import sys
+import time
+import metrics
+import metrics.health as health
+import kam
+
+actor interface ProbeApi {
+    fn hello() -> string
+    fn fail() -> string
+    fn busy() -> int32
+    fn arm()
+    fn fired() -> bool
+}
+
+actor interface CartApi {
+    fn add(item : string)
+    fn count() -> int32
+}
+
+class ProbeFailure extends Exception {
+    fn init() {
+        super.init()
+    }
+}
+
+actor class Probe extends kam.BusActor implements ProbeApi {
+    private var ticked : bool = false
+
+    fn hello() -> string {
+        return "hello"
+    }
+
+    fn fail() -> string {
+        var e : ProbeFailure = ProbeFailure()
+        e.message = "the probe fails on purpose"
+        throw e
+    }
+
+    fn busy() -> int32 {
+        kam.overloaded(100)
+        return 1
+    }
+
+    fn arm() {
+        scheduleOnce("tick", 1)
+    }
+
+    override fn onTimer(name : string) {
+        self().mark()
+    }
+
+    fn mark() var {
+        self.ticked = true
+    }
+
+    fn fired() -> bool {
+        return self.ticked
+    }
+}
+
+actor class Basket extends kam.BusActor implements CartApi {
+    private var items : int32 = 0
+
+    fn add(item : string) var {
+        self.items = self.items + 1
+    }
+
+    fn count() -> int32 {
+        return self.items
+    }
+}
+
+/# The collection point of the node, served by an actor of its own on a free port. #/
+actor class Point extends Actor {
+    private var servers : array<net.http.Server>
+
+    fn init() {
+        self.servers = []
+    }
+
+    fn bind() var -> int32 {
+        var srv : net.http.Server = net.http.Server()
+        kam.mount_telemetry(srv)
+        var port : uint16 = srv.bind("127.0.0.1:0")
+        self.servers = [srv]
+        return cast<int32>(port)
+    }
+
+    fn serve() var {
+        self.servers[0].serve()
+    }
+}
+
+fn process_bus() -> kam.Bus {
+    return kam.open(kam.Scope.PROCESS)
+}
+
+fn probe(key : string) -> ProbeApi {
+    return process_bus().connect<ProbeApi>(spawn<Probe>(), kam.url("shop.probe", key))
+}
+
+/#
+The value of the series of `name` whose labels hold every one of `parts` (`name="cart"`), as
+the text writes it; "" when there is none.
+#/
+fn series(text : string, name : string, parts : array<string>) -> string {
+    for var line in text.split("\n") {
+        if not line.starts_with(name + "{{") {
+            continue
+        }
+        var all : bool = true
+        for var part in parts {
+            if not line.contains(part) {
+                all = false
+            }
+        }
+        if all {
+            val fields : array<string> = line.split(" ")
+            return fields[fields.len() - 1]
+        }
+    }
+    return ""
+}
+
+fn node() -> string {
+    return "{sys.hostname()}:{sys.process_id()}"
+}
+
+/# The journal of this run. #/
+fn journal_path() -> string {
+    return fs.temp.temp_dir() + "/kam-telemetry-test-{sys.process_id()}.jsonl"
+}
+
+/# The lines of the journal, once one holds `wanted`, within two seconds. #/
+fn journal_with(wanted : string) -> string {
+    for var i in 0..200 {
+        if fs.exists(journal_path()) {
+            val text : string = io.file.read_file(journal_path())
+            if text.contains(wanted) {
+                return text
+            }
+        }
+        time.sleep(time.Duration.from_millis(10))
+    }
+    return ""
+}
+
+// ---- the series of a message ------------------------------------------------------------
+
+fn test_a_message_is_counted_under_its_name() {
+    var p = probe("count-1")
+    val a : string = await p.hello()
+    val b : string = await p.hello()
+    val text : string = kam.telemetry_text()
+    val mine : array<string> = ["name=\"shop.probe\"", "message=\"hello\"", "outcome=\"ok\""]
+    test.assert_eq<string>(series(text, "kam_messages_total", mine), "2")
+    // The runtime's labels: namespace, package, version, node; never the key of the actor.
+    val line_parts : array<string> = ["namespace=\"default\"", "package=\"shop\"", "version=\"1.0.0\"", "node=\"{node()}\"", "interface=\"Probe\""]
+    var labelled : array<string> = mine[:]
+    for var part in line_parts {
+        labelled.append(part)
+    }
+    test.assert_eq<string>(series(text, "kam_messages_total", labelled), "2")
+    test.assert_false(text.contains("count-1"))
+    test.assert_eq<string>(series(text, "kam_message_duration_seconds_count", ["name=\"shop.probe\"", "message=\"hello\""]), "2")
+}
+
+fn test_an_exception_is_counted_and_written_to_the_journal() {
+    var p = probe("fail-1")
+    try {
+        val never : string = await p.fail()
+    } catch (e : Exception) {
+        test.assert_true(e.message.contains("on purpose"))
+    }
+    val text : string = kam.telemetry_text()
+    test.assert_eq<string>(series(text, "kam_messages_total", ["name=\"shop.probe\"", "message=\"fail\"", "outcome=\"exception\""]), "1")
+    val journal : string = journal_with("Probe@fail")
+    test.assert_true(journal.contains("\"family\":\"system\""))
+    test.assert_true(journal.contains("\"level\":\"error\""))
+    test.assert_true(journal.contains("\"actor\":\"kam://process/default/shop.probe/fail-1\""))
+    test.assert_true(journal.contains("\"exception\":\"ProbeFailure\""))
+    test.assert_true(journal.contains("\"package\":\"shop\""))
+    test.assert_true(journal.contains("\"node\":\"{node()}\""))
+}
+
+fn test_a_refusal_for_overload_is_a_rejection() {
+    var p = probe("busy-1")
+    try {
+        val never : int32 = await p.busy()
+    } catch (e : kam.ServiceDegradedException) {
+        test.assert_eq<int64>(e.retry_after_ms, 100)
+    }
+    val text : string = kam.telemetry_text()
+    test.assert_eq<string>(series(text, "kam_messages_total", ["name=\"shop.probe\"", "message=\"busy\"", "outcome=\"degraded\""]), "1")
+    test.assert_eq<string>(series(text, "kam_rejections_total", ["name=\"shop.probe\"", "reason=\"OVERLOADED\""]), "1")
+    // A refusal is not an error: no entry for it.
+    test.assert_false(journal_with("Probe@busy").contains("Probe@busy"))
+}
+
+fn test_the_actors_connected_under_a_name() {
+    var a = process_bus().connect<CartApi>(spawn<Basket>(), "kam:cart/active-1")
+    var b = process_bus().connect<CartApi>(spawn<Basket>(), "kam:cart/active-2")
+    val text : string = kam.telemetry_text()
+    test.assert_eq<string>(series(text, "kam_actors_active", ["name=\"cart\""]), "2")
+    // A name declared, and not connected: 0.
+    test.assert_eq<string>(series(text, "kam_actors_active", ["name=\"shop.gateway\""]), "0")
+    process_bus().disconnect("kam:cart/active-2")
+    test.assert_eq<string>(series(kam.telemetry_text(), "kam_actors_active", ["name=\"cart\""]), "1")
+}
+
+fn test_a_hook_of_the_runtime_is_not_a_message() {
+    var p = probe("timer-1")
+    p.arm()
+    var fired : bool = false
+    for var i in 0..200 {
+        fired = await p.fired()
+        if fired {
+            break
+        }
+        time.sleep(time.Duration.from_millis(10))
+    }
+    test.assert_true(fired)
+    val text : string = kam.telemetry_text()
+    // The timer is no message; what it sent the actor is one.
+    test.assert_eq<string>(series(text, "kam_messages_total", ["name=\"shop.probe\"", "message=\"onTimer\""]), "")
+    test.assert_eq<string>(series(text, "kam_messages_total", ["name=\"shop.probe\"", "message=\"mark\"", "outcome=\"ok\""]), "1")
+}
+
+// ---- the families, the node -------------------------------------------------------------
+
+fn test_every_series_of_tier_0_is_published() {
+    val text : string = kam.telemetry_text()
+    val names : array<string> = [
+        "kam_messages_total counter", "kam_message_duration_seconds histogram", "kam_rejections_total counter",
+        "kam_calls_total counter", "kam_call_duration_seconds histogram", "kam_call_retries_total counter",
+        "kam_actors_active gauge", "kam_restarts_total counter", "kam_watchdog_stops_total counter",
+        "kam_actor_pool gauge", "kam_actor_pool_queue gauge", "kam_node_ready gauge", "kam_node_draining gauge",
+        "kam_test_hooks gauge", "kam_metrics_dropped_total counter", "koloq_vm_actors gauge", "koloq_vm_mailbox_messages gauge"
+    ]
+    for var name in names {
+        test.assert_true(text.contains("# TYPE {name}\n"))
+    }
+    test.assert_eq<string>(series(text, "kam_node_draining", ["node=\"{node()}\""]), "0")
+    test.assert_eq<string>(series(text, "kam_test_hooks", ["node=\"{node()}\""]), os.get_env_or("KAM_TEST_HOOKS", "") == "1" ? "1" : "0")
+}
+
+fn test_a_program_measure_is_exported_with_the_runtime() {
+    metrics.counter("telemetry_test_total", "What the test counts.").add(3.0)
+    test.assert_true(kam.telemetry_text().contains("\ntelemetry_test_total 3\n"))
+}
+
+// ---- the collection point ---------------------------------------------------------------
+
+fn get(client : net.http.Client, base : string, path : string) -> net.http.Response {
+    return client.get(net.url.parse(base + path))
+}
+
+fn test_the_collection_point() {
+    var point = spawn<Point>()
+    val port : int32 = await point.bind()
+    point.serve()
+    val base : string = "http://127.0.0.1:{port}"
+    var client : net.http.Client = net.http.Client()
+    client.set_timeout(time.Duration.from_seconds(5))
+
+    var m : net.http.Response = get(client, base, "/metrics")
+    test.assert_eq<int32>(m.status(), 200)
+    test.assert_eq<string>(m.headers().get("Content-Type"), metrics.CONTENT_TYPE)
+    test.assert_eq<string>(m.headers().get("Cache-Control"), "no-store")
+    test.assert_eq<string>(series(m.text(), "kam_node_ready", ["node=\"{node()}\""]), "1")
+
+    test.assert_eq<int32>(get(client, base, "/livez").status(), 200)
+    test.assert_eq<int32>(get(client, base, "/readyz").status(), 200)
+
+    // A component of the program not ready: the node is not ready (13.2, r. 34).
+    health.set_ready("db", false, "connecting to the primary")
+    var r : net.http.Response = get(client, base, "/readyz")
+    test.assert_eq<int32>(r.status(), 503)
+    test.assert_true(r.text().contains("not ready db: connecting to the primary"))
+    test.assert_eq<string>(series(get(client, base, "/metrics").text(), "kam_node_ready", ["node=\"{node()}\""]), "0")
+    health.set_ready("db", true)
+    test.assert_eq<int32>(get(client, base, "/readyz").status(), 200)
+
+    health.set_live(false, "broken")
+    test.assert_eq<int32>(get(client, base, "/livez").status(), 503)
+    health.set_live(true)
+    test.assert_eq<int32>(get(client, base, "/livez").status(), 200)
+}
+
+fn main() -> int32 {
+    os.set_env("KAM_JOURNAL", journal_path())
+    var runner : test.TestRunner = test.TestRunner()
+    runner.add("a message is counted under its name", test_a_message_is_counted_under_its_name)
+    runner.add("an exception is counted and written to the journal", test_an_exception_is_counted_and_written_to_the_journal)
+    runner.add("a refusal for overload is a rejection", test_a_refusal_for_overload_is_a_rejection)
+    runner.add("the actors connected under a name", test_the_actors_connected_under_a_name)
+    runner.add("a hook of the runtime is not a message", test_a_hook_of_the_runtime_is_not_a_message)
+    runner.add("every series of tier 0 is published", test_every_series_of_tier_0_is_published)
+    runner.add("a program measure is exported with the runtime", test_a_program_measure_is_exported_with_the_runtime)
+    runner.add("the collection point", test_the_collection_point)
+    val code : int32 = runner.run_and_report()
+    if fs.exists(journal_path()) {
+        fs.remove(journal_path())
+    }
+    // The server's actor serves until the process ends.
+    os.exit(code)
+    return code
+}

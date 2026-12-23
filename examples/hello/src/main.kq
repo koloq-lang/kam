@@ -1,0 +1,11 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+/# hello: the smallest program that uses the kam library. #/
+program hello
+
+import io
+import kam
+
+fn main() {
+    io.println("hello from kam " + kam.version())
+}

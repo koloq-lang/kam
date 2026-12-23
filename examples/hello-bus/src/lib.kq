@@ -1,0 +1,20 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+/#
+The actor of the hello-bus example: an echo, which one program publishes on the bus of the
+session under the name `hello.echo`, and another program calls.
+#/
+module hello_bus
+
+import kam
+
+export actor interface EchoApi {
+    fn echo(text : string) -> string
+}
+
+/# The echo: a `BusActor`, so that a program can connect it to a bus. It says back what it is told. #/
+export actor class Echo extends kam.BusActor implements EchoApi {
+    fn echo(text : string) -> string {
+        return "echo: {text}"
+    }
+}

@@ -1,0 +1,24 @@
+[package]
+name = "hello_bus"
+version = "0.1.0"
+description = "Two programs on the bus of the session: one publishes an actor, the other finds it and calls it"
+license = "MIT OR Apache-2.0"
+authors = ["Koloq contributors"]
+targets = ["kqs", "kqx"]
+
+[dependencies]
+kam = { path = "../../kam" }
+
+[resolution]
+allow_global_libs = false
+
+# The package deploys its manifest: the bus reads the published names from it.
+[resources]
+dir = "."
+include = ["/koloq.toml"]
+
+# One echo for the whole session: a single, which the program `publish` connects.
+[[bus.actor]]
+name = "hello.echo"
+class = "Echo"
+kind = "single"

@@ -1,0 +1,13 @@
+[package]
+name = "hello"
+version = "0.1.0"
+description = "The smallest program that uses the kam library"
+license = "MIT OR Apache-2.0"
+authors = ["Koloq contributors"]
+targets = ["kqx"]
+
+[dependencies]
+kam = { path = "../../kam" }
+
+[resolution]
+allow_global_libs = false

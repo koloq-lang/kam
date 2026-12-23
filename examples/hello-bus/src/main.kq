@@ -1,0 +1,45 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+/#
+hello-bus: two programs on the bus of the session. One publishes an actor, the other finds it
+by its name and calls it.
+
+    kqvm --host --node echo    hello_bus.kqx publish      publishes `hello.echo`, and serves
+    kqvm --host --node caller  hello_bus.kqx call TEXT    "echo: TEXT"
+#/
+program main
+
+import io
+import os
+import kam
+import hello_bus
+
+fn main() -> int32 {
+    var args : array<string> = os.args()
+    if not ((args.len() == 2 and args[1] == "publish") or (args.len() == 3 and args[1] == "call")) {
+        io.eprintln("usage: hello-bus publish | hello-bus call TEXT (as a node: kqvm --host --node NODE hello_bus.kqx ...)")
+        return 2
+    }
+    try {
+        val bus : kam.Bus = kam.open()
+        if args[1] == "publish" {
+            // Publish: make the actor, and connect it under the name its manifest declares.
+            val echo : hello_bus.Echo = spawn<hello_bus.Echo>()
+            _ = bus.connect<hello_bus.EchoApi>(echo, "kam:hello.echo")
+            io.println("hello.echo is on the bus {bus.name()}")
+            // The program has published a name: it serves until it is stopped.
+            return 0
+        }
+        // Call: find the actor by its name, and call it as an actor of this program.
+        val echo : hello_bus.EchoApi = bus.lookup<hello_bus.EchoApi>("kam:hello.echo")
+        val said : string = await echo.echo(args[2])
+        io.println(said)
+    } catch (e : kam.BusUnavailableException) {
+        io.eprintln("hello-bus: {e.message}")
+        return 1
+    } catch (e : kam.UnknownIdentityException) {
+        io.eprintln("hello-bus: nobody serves 'hello.echo' in this session: start `hello-bus publish` first")
+        return 1
+    }
+    return 0
+}

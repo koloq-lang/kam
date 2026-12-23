@@ -1,0 +1,37 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+/#
+The orders of the bakery example: the actor its manifest declares on demand, one per
+customer (`kam:bakery.order/ada`).
+#/
+module bakery
+
+import kam
+
+export actor interface OrderApi {
+    fn add(item : string)
+    fn items() -> array<string>
+}
+
+/# An order of a customer: made on demand, one per key. #/
+export actor class Order extends kam.BusActor implements OrderApi {
+    private var lines : array<string> = []
+
+    fn add(item : string) var {
+        self.lines.append(item)
+    }
+
+    fn items() -> array<string> {
+        return clone self.lines
+    }
+}
+
+/#
+The factory the manifest names for the orders, a name on demand: one empty order for the
+customer of `key`.
+@param key  The instance key, the customer (`ada` for `kam:bakery.order/ada`).
+@returns    The order, empty.
+#/
+export fn new_order(key : string) -> Order {
+    return spawn<Order>()
+}

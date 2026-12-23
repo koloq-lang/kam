@@ -1,0 +1,135 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+/#
+The Koloq Actor Mesh: actors of several processes and machines that find, call and
+supervise one another as the actors of one program do.
+
+A program reaches the published actors through a `Bus`, which `open` gives; an actor that
+goes on a bus extends `BusActor`, and is connected under a name its package's manifest
+declares (`[[bus.actor]]`). This version has the bus of a process (`Scope.PROCESS`) and the bus
+of a user's session (`Scope.SESSION`), held by the agent `kamagent`.
+@since 0.1
+#/
+module kam
+
+/# The advised delay of a refusal for overload when neither the actor nor a measure gives one. #/
+const OVERLOAD_RETRY_MS : int64 = 1000
+
+/#
+The version of the kam library.
+@returns  Its SemVer version, such as `0.1.0`.
+@since 0.1
+#/
+export fn version() -> string {
+    return "0.1.0"
+}
+
+/#
+The bus of the place the program runs in: that of the cluster the machine is part of, else
+that of the user's session, whose agent is started when none runs. There is never a silent
+fallback: the bus of the process is given only when asked for, `open(Scope.PROCESS)`.
+
+This version joins no cluster: it gives the bus of the session, as `open(Scope.SESSION)`.
+@returns  The bus.
+@throws BusUnavailableException  No bus can be joined.
+@since 0.1
+#/
+export fn open() -> Bus {
+    return open(Scope.SESSION)
+}
+
+/# The caller a program is on a bus it opens: its user, its package when its manifests name one. #/
+fn program_caller() -> struct Caller {
+    var none : Actor
+    var who : struct Caller = caller_of(none)
+    who.kind = CallerKind.PROGRAM
+    who.namespace = DEFAULT_SPACE
+    who.principal = runtime_user()
+    who.package = program_package()
+    return who
+}
+
+/#
+The bus of a scope.
+
+`Scope.PROCESS` is the bus of the program alone, which holds the actors the program connects
+under the names its manifests declare.
+
+`Scope.SESSION` is the bus `local` of the user's session: the programs of one user on one
+machine, without a cluster, an administrator nor a certificate. The first program that opens
+it starts the agent of the session (`kamagent`), which holds its directory and stops when no
+program has used it for a minute. The program becomes a participant of the bus: the actors
+it connects are reached by the other programs of the user, directly, and withdrawn when it
+ends. In this version the program must be a node of the virtual machine, started with
+`kqvm --host --node NAME`, the name being its own in the session; and a program that has
+connected an actor to this bus listens for the others until its process ends (`os.exit`).
+
+`Scope.CLUSTER` cannot be joined by this version.
+@param scope  The scope.
+@returns      The bus, acting as the program.
+@throws BusUnavailableException  The scope cannot be joined, or a manifest of the program is refused.
+@since 0.1
+#/
+export fn open(scope : enum Scope) -> Bus {
+    if scope == Scope.PROCESS {
+        learn_node()
+        return Bus(PROCESS_BUS, Scope.PROCESS, program_caller())
+    }
+    if scope == Scope.SESSION {
+        val who : struct Caller = program_caller()
+        val session : Session = session_actor()
+        await session.join()
+        return Bus(SESSION_BUS, Scope.SESSION, who)
+    }
+    throw BusUnavailableException("the bus of the cluster cannot be joined: this version of the mesh joins no cluster", "", "")
+}
+
+/#
+The bus of a cluster, by a named context of the machine, under the identity the context
+carries. This version knows no context.
+@param context  The name of the context.
+@returns        The bus.
+@throws UnknownContextException  The machine has no context of this name.
+@throws BusUnavailableException  The bus of the context cannot be joined.
+@since 0.1
+#/
+export fn open(context : string) -> Bus {
+    throw UnknownContextException("the machine has no context named '{context}'", "", "", context)
+}
+
+/#
+Refuses the message being handled for overload, before any effect: raises
+`ServiceDegradedException`, reason `OVERLOADED`, with the advised delay. Called from the
+handling of a `BusActor`, or from its `onBeforeMessage`, it promises that nothing was done:
+the caller may send the call again after the delay.
+
+In this version a refusal nobody waits for -- of a message sent without `await` -- is, for
+Koloq, a failure of the actor, which its supervision judges.
+@param retry_after_ms  The advised delay before another try, in milliseconds; 0, or less,
+                       leaves the choice to the node (one second, without a measure).
+@throws ServiceDegradedException  Always.
+@since 0.1
+#/
+export fn overloaded(retry_after_ms : int64) {
+    var delay : int64 = retry_after_ms
+    if delay <= 0 {
+        delay = OVERLOAD_RETRY_MS
+    }
+    throw ServiceDegradedException("the actor refuses the message for overload: nothing was handled, try again in {delay} ms", "", "", DegradedReason.OVERLOADED, delay)
+}
+
+/#
+The absolute URL of a reference that has an identity
+(`kam://prod.acme.example/default/cart/ada`): the form to keep or to hand over, which reads
+the same wherever it is read. It takes a reference of any contract, and one of type `Actor`,
+such as the actor of a `lang.actor.Gone`.
+@param ref  The reference.
+@returns    Its URL.
+@throws NoIdentityException       The actor has no identity: it was never connected.
+@throws PrivateIdentityException  The actor is private.
+@since 0.1
+#/
+export fn url_of(ref : Actor) -> string {
+    val parsed : struct ActorUrl = identity_of(ref, "kam.url_of")
+    return absolute_url(parsed.bus, parsed.space, parsed.name, parsed.key)
+}

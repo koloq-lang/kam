@@ -1,0 +1,406 @@
+/#
+What an actor of the mesh reads of itself and of the message it handles (specification, 2.11;
+A.13 § 4): its bus, its caller, the call identifier, the trace, its key; and the refusal for
+overload (2.4, r. 15). The published names are those of tests/fixtures/resources.
+#/
+program actor_test
+
+import test
+import time
+import lang.actor
+import kam
+
+actor interface ProbeApi {
+    fn ids() -> string
+    fn relay(other : ProbeApi) -> string
+    fn again() -> string
+    fn who() -> string
+    fn ask(other : ProbeApi) -> string
+    fn trace() -> string
+    fn ask_trace(other : ProbeApi) -> string
+    fn my_bus() -> string
+    fn find_cart(key : string) -> int32
+    fn arm()
+    fn noted() -> string
+    fn busy(retry_after_ms : int64) -> int32
+}
+
+actor interface CartApi {
+    fn add(item : string)
+    fn count() -> int32
+}
+
+actor interface LedgerApi {
+    fn my_key() -> string
+    fn my_url() -> string
+}
+
+fn text_of(who : struct kam.Caller) -> string {
+    return "kind={cast<int32>(who.kind)} package={who.package} namespace={who.namespace} actor={who.actor} application={who.application}"
+}
+
+actor class Probe extends kam.BusActor implements ProbeApi {
+    private var note : string = ""
+
+    /# The call identifier, read twice in one message. #/
+    fn ids() -> string {
+        return self.message_id() + "," + self.message_id()
+    }
+
+    /# Its own identifier, the two the actor it calls read, and its own again after the call. #/
+    fn relay(other : ProbeApi) -> string {
+        val before : string = self.message_id()
+        val theirs : string = await other.ids()
+        return before + "," + theirs + "," + self.message_id()
+    }
+
+    /# The identifier of this message, then that of a message the actor sends itself. #/
+    fn again() -> string {
+        val mine : string = self.message_id()
+        self().keep()
+        return mine
+    }
+
+    fn keep() var {
+        self.note = self.message_id()
+    }
+
+    fn who() -> string {
+        return text_of(self.caller())
+    }
+
+    fn ask(other : ProbeApi) -> string {
+        val answer : string = await other.who()
+        return answer
+    }
+
+    fn trace() -> string {
+        return "[" + self.trace_id() + "]"
+    }
+
+    fn ask_trace(other : ProbeApi) -> string {
+        val answer : string = await other.trace()
+        return answer
+    }
+
+    fn my_bus() -> string {
+        try {
+            val bus = self.bus()
+            return "{bus.name()} {text_of(bus.caller())}"
+        } catch (e : kam.BusUnavailableException) {
+            return "BusUnavailable"
+        }
+    }
+
+    fn find_cart(key : string) -> int32 {
+        var cart = self.bus().lookup<CartApi>(kam.url("cart", key))
+        val n : int32 = await cart.count()
+        return n
+    }
+
+    fn arm() {
+        scheduleOnce("probe", 1)
+    }
+
+    override fn onTimer(name : string) {
+        // A hook changes no field: it sends itself what it read.
+        self().write("{text_of(self.caller())} id={self.message_id().len()}")
+    }
+
+    fn write(text : string) var {
+        self.note = text
+    }
+
+    fn noted() -> string {
+        return self.note
+    }
+
+    fn busy(retry_after_ms : int64) -> int32 {
+        kam.overloaded(retry_after_ms)
+        return 1
+    }
+}
+
+actor class Basket extends kam.BusActor implements CartApi {
+    private var items : int32 = 0
+
+    fn add(item : string) var {
+        self.items = self.items + 1
+    }
+
+    fn count() -> int32 {
+        return self.items
+    }
+
+    /# Full at two items: it refuses `count` before the message is handled. #/
+    override fn onBeforeMessage(method : string) {
+        super.onBeforeMessage(method)
+        if method.ends_with("@count") and self.items >= 2 {
+            kam.overloaded(250)
+        }
+    }
+}
+
+actor class Book extends kam.Nomad implements LedgerApi {
+    fn my_key() -> string {
+        return self.key()
+    }
+
+    fn my_url() -> string {
+        return self.url()
+    }
+}
+
+actor class Entry extends kam.Nomad implements LedgerApi {
+    fn my_key() -> string {
+        return self.key()
+    }
+
+    fn my_url() -> string {
+        return self.url()
+    }
+}
+
+fn process_bus() -> kam.Bus {
+    return kam.open(kam.Scope.PROCESS)
+}
+
+fn probe(key : string) -> ProbeApi {
+    return process_bus().connect<ProbeApi>(spawn<Probe>(), kam.url("shop.probe", key))
+}
+
+fn is_call_id(id : string) -> bool {
+    if id.len() != 32 {
+        return false
+    }
+    for var b in id.bytes() {
+        if not ((b >= 48 and b <= 57) or (b >= 97 and b <= 102)) {
+            return false
+        }
+    }
+    return true
+}
+
+// ---- the call identifier ----------------------------------------------------------------
+
+fn test_a_message_has_one_call_identifier() {
+    var p = probe("id-1")
+    val first : string = await p.ids()
+    val parts : array<string> = first.split(",")
+    test.assert_true(is_call_id(parts[0]))
+    test.assert_eq<string>(parts[0], parts[1])
+    val second : string = await p.ids()
+    test.assert_ne<string>(second.split(",")[0], parts[0])
+}
+
+fn test_a_call_identifier_is_never_inherited() {
+    var a = probe("id-2")
+    var b = probe("id-3")
+    val read : string = await a.relay(b)
+    val parts : array<string> = read.split(",")
+    // a before its call, b twice, a after its call.
+    test.assert_true(is_call_id(parts[1]))
+    test.assert_ne<string>(parts[0], parts[1])
+    test.assert_eq<string>(parts[1], parts[2])
+    test.assert_eq<string>(parts[0], parts[3])
+}
+
+fn test_a_message_an_actor_sends_itself_is_another_call() {
+    var p = probe("id-4")
+    val first : string = await p.again()
+    val second : string = await p.noted()
+    test.assert_true(is_call_id(second))
+    test.assert_ne<string>(first, second)
+}
+
+fn test_an_actor_that_is_not_connected_has_call_identifiers_too() {
+    var loose : ProbeApi = spawn<Probe>()
+    val read : string = await loose.ids()
+    test.assert_true(is_call_id(read.split(",")[0]))
+}
+
+// ---- the caller -------------------------------------------------------------------------
+
+fn test_the_caller_is_the_program() {
+    var p = probe("who-1")
+    val who : string = await p.who()
+    // Two packages of the program declare names: neither is "the" package of the program.
+    test.assert_eq<string>(who, "kind=2 package= namespace=default actor= application=")
+}
+
+fn test_the_caller_is_an_actor() {
+    var a = probe("who-2")
+    var b = probe("who-3")
+    val who : string = await a.ask(b)
+    test.assert_eq<string>(who, "kind=1 package=shop namespace=default actor=kam://process/default/shop.probe/who-2 application=")
+    // An actor without identity is a caller without an URL.
+    var loose : ProbeApi = spawn<Probe>()
+    val anonymous : string = await loose.ask(b)
+    test.assert_eq<string>(anonymous, "kind=1 package=shop namespace=default actor= application=")
+}
+
+fn test_the_caller_of_a_timer_is_the_runtime() {
+    var p = probe("who-4")
+    p.arm()
+    var noted : string = ""
+    val deadline : time.Deadline = time.Deadline.after(time.Duration.from_millis(5000))
+    while noted == "" and not deadline.expired() {
+        time.sleep(time.Duration.from_millis(2))
+        noted = await p.noted()
+    }
+    test.assert_eq<string>(noted, "kind=5 package= namespace= actor= application= id=32")
+}
+
+// ---- the trace --------------------------------------------------------------------------
+
+fn test_the_trace_of_a_message() {
+    var a = probe("trace-1")
+    var b = probe("trace-2")
+    val outside : string = await a.trace()
+    test.assert_eq<string>(outside, "[]")
+
+    // What an entry does when a client gives it a trace: the calls made from here carry it.
+    lang.actor.context_set("kam.traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+    val inside : string = await a.trace()
+    test.assert_eq<string>(inside, "[4bf92f3577b34da6a3ce929d0e0e4736]")
+    val further : string = await a.ask_trace(b)
+    test.assert_eq<string>(further, "[4bf92f3577b34da6a3ce929d0e0e4736]")
+
+    // An ill-formed context is ignored, never refused.
+    lang.actor.context_set("kam.traceparent", "00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01")
+    val upper : string = await a.trace()
+    test.assert_eq<string>(upper, "[]")
+    lang.actor.context_set("kam.traceparent", "00-00000000000000000000000000000000-00f067aa0ba902b7-01")
+    val zero : string = await a.trace()
+    test.assert_eq<string>(zero, "[]")
+    lang.actor.context_set("kam.traceparent", "not a trace")
+    val none : string = await a.trace()
+    test.assert_eq<string>(none, "[]")
+}
+
+// ---- the bus of an actor ----------------------------------------------------------------
+
+fn test_a_connected_actor_has_its_bus() {
+    val bus = process_bus()
+    var p = probe("bus-1")
+    val mine : string = await p.my_bus()
+    test.assert_eq<string>(mine, "process kind=1 package=shop namespace=default actor=kam://process/default/shop.probe/bus-1 application=")
+    var cart = bus.connect<CartApi>(spawn<Basket>(), "kam:cart/bus-1")
+    cart.add("book")
+    val n : int32 = await p.find_cart("bus-1")
+    test.assert_eq<int32>(n, 1)
+}
+
+fn test_an_actor_that_is_not_connected_has_no_bus_of_the_process() {
+    var loose : ProbeApi = spawn<Probe>()
+    val mine : string = await loose.my_bus()
+    test.assert_eq<string>(mine, "BusUnavailable")
+}
+
+// ---- the key of a nomad -----------------------------------------------------------------
+
+fn key_of(ledger : LedgerApi) -> string {
+    try {
+        val key : string = await ledger.my_key()
+        return "key=[{key}]"
+    } catch (e : NoIdentityException) {
+        return "NoIdentity"
+    }
+}
+
+fn url_of(ledger : LedgerApi) -> string {
+    try {
+        val url : string = await ledger.my_url()
+        return url
+    } catch (e : NoIdentityException) {
+        return "NoIdentity"
+    }
+}
+
+fn test_no_key_without_an_identity() {
+    var book : LedgerApi = spawn<Book>()
+    test.assert_eq<string>(key_of(book), "NoIdentity")
+    test.assert_eq<string>(url_of(book), "NoIdentity")
+    var entry : LedgerApi = spawn<Entry>()
+    test.assert_eq<string>(key_of(entry), "NoIdentity")
+}
+
+fn test_the_key_of_a_single_actor_is_the_empty_key() {
+    val raw : Book = spawn<Book>()
+    var before : LedgerApi = raw
+    test.assert_eq<string>(key_of(before), "NoIdentity")
+    var book = process_bus().connect<LedgerApi>(raw, "kam:ledger.book")
+    test.assert_eq<string>(key_of(book), "key=[]")
+    test.assert_eq<string>(url_of(book), "kam://process/default/ledger.book")
+}
+
+fn test_the_key_of_an_instance_of_a_group() {
+    val bus = process_bus()
+    var entry = bus.connect<LedgerApi>(spawn<Entry>(), kam.url("ledger.entry", "2026/Jose\u0x0301"))
+    // Decoded, and in the form NFC.
+    test.assert_eq<string>(key_of(entry), "key=[2026/Jos\u0x00E9]")
+    test.assert_eq<string>(url_of(entry), "kam://process/default/ledger.entry/2026%2FJos%C3%A9")
+    test.assert_eq<string>(kam.url_of(entry), "kam://process/default/ledger.entry/2026%2FJos%C3%A9")
+}
+
+// ---- the refusal for overload -----------------------------------------------------------
+
+fn calling_busy(p : ProbeApi, retry_after_ms : int64) -> string {
+    try {
+        _ = await p.busy(retry_after_ms)
+    } catch (e : kam.ServiceDegradedException) {
+        return "reason={cast<int32>(e.reason)} retry_after_ms={e.retry_after_ms}"
+    }
+    return "handled"
+}
+
+fn test_an_actor_refuses_a_message_for_overload() {
+    var p = probe("busy-1")
+    val overloaded : int32 = cast<int32>(kam.DegradedReason.OVERLOADED)
+    test.assert_eq<string>(calling_busy(p, 250), "reason={overloaded} retry_after_ms=250")
+    // Without a delay of its own, the node's: one second, without a measure.
+    test.assert_eq<string>(calling_busy(p, 0), "reason={overloaded} retry_after_ms=1000")
+    // The actor goes on.
+    val who : string = await p.who()
+    test.assert_true(who.starts_with("kind=2"))
+}
+
+fn counting(cart : CartApi) -> string {
+    try {
+        val n : int32 = await cart.count()
+        return "count={n}"
+    } catch (e : kam.ServiceDegradedException) {
+        return "retry_after_ms={e.retry_after_ms}"
+    } catch (e : ActorException) {
+        return "ActorException"
+    }
+}
+
+fn test_a_refusal_before_the_message() {
+    var cart = process_bus().connect<CartApi>(spawn<Basket>(), "kam:cart/busy-2")
+    cart.add("book")
+    test.assert_eq<string>(counting(cart), "count=1")
+    cart.add("pen")
+    // Refused in onBeforeMessage: the handling does not run.
+    test.assert_eq<string>(counting(cart), "retry_after_ms=250")
+}
+
+fn main() -> int32 {
+    var runner : test.TestRunner = test.TestRunner()
+    runner.add("a message has one call identifier", test_a_message_has_one_call_identifier)
+    runner.add("a call identifier is never inherited", test_a_call_identifier_is_never_inherited)
+    runner.add("a message an actor sends itself is another call", test_a_message_an_actor_sends_itself_is_another_call)
+    runner.add("an actor that is not connected has call identifiers too", test_an_actor_that_is_not_connected_has_call_identifiers_too)
+    runner.add("the caller is the program", test_the_caller_is_the_program)
+    runner.add("the caller is an actor", test_the_caller_is_an_actor)
+    runner.add("the caller of a timer is the runtime", test_the_caller_of_a_timer_is_the_runtime)
+    runner.add("the trace of a message", test_the_trace_of_a_message)
+    runner.add("a connected actor has its bus", test_a_connected_actor_has_its_bus)
+    runner.add("an actor that is not connected has no bus of the process", test_an_actor_that_is_not_connected_has_no_bus_of_the_process)
+    runner.add("no key without an identity", test_no_key_without_an_identity)
+    runner.add("the key of a single actor is the empty key", test_the_key_of_a_single_actor_is_the_empty_key)
+    runner.add("the key of an instance of a group", test_the_key_of_an_instance_of_a_group)
+    runner.add("an actor refuses a message for overload", test_an_actor_refuses_a_message_for_overload)
+    runner.add("a refusal before the message", test_a_refusal_before_the_message)
+    return runner.run_and_report()
+}

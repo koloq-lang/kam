@@ -1,0 +1,14 @@
+# The module `metrics` of Koloq, for the build the mesh is checked with (b37), which does not
+# have it yet: Koloq's `std/metrics` (after b37) with its store, a native of the VM, kept by an
+# actor instead. Remove this package once tests/koloq-build names a build that has `metrics`:
+# the code that imports it does not change.
+[package]
+name = "metrics"
+version = "1.0.0"
+description = "Koloq's module metrics and metrics.health, for a build of Koloq that lacks them"
+license = "MIT OR Apache-2.0"
+authors = ["Koloq contributors"]
+targets = ["kqs"]
+
+[resolution]
+allow_global_libs = false

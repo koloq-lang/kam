@@ -1,0 +1,8 @@
+[package]
+name = "shop"
+version = "1.0.0"
+
+[[bus.actor]]
+name = "shop.vault"
+class = "Vault"
+kind = "private"

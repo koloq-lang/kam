@@ -1,0 +1,196 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// The journal of the runtime at tier 0 (specification, 13.1): the entries Actor Mesh writes
+// itself -- an actor's error, its restart -- structured as `JournalEntry` (A.18 § 1.3), one
+// JSON object per line. Handling a message writes no line (13.1, r. 5): its counters are in
+// telemetry.kq. The service `Journal` of `kam.services` and its storage come later; until
+// then the entries go where `KAM_JOURNAL` says:
+//
+//   - unset, or `-`: the standard error of the program, as the structured output of 13.1,
+//     r. 27;
+//   - `off`: nowhere;
+//   - another value: the file of that path, appended to.
+//
+// One actor of the program, registered under `JOURNAL_WRITER`, writes them in the order it
+// receives them: two entries never mix their lines.
+module kam
+
+import io
+import io.file
+import lang.actor
+import os
+import time
+
+/# The name the writer of the journal is registered under in `lang.actor`. #/
+const JOURNAL_WRITER : string = "kam.journal"
+/# The largest entry, in bytes of its message: beyond, it is cut and marked (13.1, r. 20). #/
+const JOURNAL_ENTRY_MAX : int32 = 16384
+
+/# The families of the journal (A.18 § 1.3); the runtime writes `SYSTEM` at this tier. #/
+enum JournalFamily {
+    ANY = 0,
+    AUDIT = 1,
+    SYSTEM = 2,
+    APPLICATION = 3
+}
+
+/# A field of an entry. #/
+struct JournalField {
+    key : string,
+    value : string
+}
+
+/# An entry (A.18 § 1.3): what is written, and what the runtime adds (13.1, r. 6, 14). #/
+struct JournalEntry {
+    family : enum JournalFamily,
+    time_ms : int64,
+    level : string,
+    message : string,
+    fields : array<struct JournalField>,
+    node : string,
+    namespace : string,
+    package : string,
+    version : string,
+    actor : string,
+    caller : string,
+    user : string,
+    trace_id : string,
+    message_id : string,
+    rank : int32,
+    replayed : bool,
+    position : string
+}
+
+/# The control characters JSON writes as `\u00XX`, but tab and the line breaks. #/
+val JSON_CONTROLS : array<string> = ["\x00", "\x01", "\x02", "\x03", "\x04", "\x05", "\x06", "\x07", "\x08", "\x0b", "\x0c", "\x0e", "\x0f", "\x10", "\x11", "\x12", "\x13", "\x14", "\x15", "\x16", "\x17", "\x18", "\x19", "\x1a", "\x1b", "\x1c", "\x1d", "\x1e", "\x1f"]
+
+/# `s` as a JSON string, quotes included. #/
+fn json_string(s : string) -> string {
+    var out : string = s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    for var c in JSON_CONTROLS {
+        if out.contains(c) {
+            val code : int32 = cast<int32>(c.bytes()[0])
+            out = out.replace(c, "\\u00" + "0123456789abcdef".substring(code / 16, code / 16 + 1) + "0123456789abcdef".substring(code % 16, code % 16 + 1))
+        }
+    }
+    return "\"" + out + "\""
+}
+
+fn family_name(family : enum JournalFamily) -> string {
+    if family == JournalFamily.AUDIT {
+        return "audit"
+    }
+    if family == JournalFamily.SYSTEM {
+        return "system"
+    }
+    if family == JournalFamily.APPLICATION {
+        return "application"
+    }
+    return "any"
+}
+
+/# The entry as one line of JSON, without its line break. #/
+fn journal_line(e : struct JournalEntry) -> string {
+    var fields : array<string> = []
+    for var f in e.fields {
+        fields.append(json_string(f.key) + ":" + json_string(f.value))
+    }
+    var out : string = "{{\"family\":" + json_string(family_name(e.family))
+    out = out + ",\"time_ms\":{e.time_ms},\"level\":" + json_string(e.level)
+    out = out + ",\"message\":" + json_string(e.message)
+    out = out + ",\"fields\":{{" + fields.join(",") + "}}"
+    out = out + ",\"node\":" + json_string(e.node) + ",\"namespace\":" + json_string(e.namespace)
+    out = out + ",\"package\":" + json_string(e.package) + ",\"version\":" + json_string(e.version)
+    out = out + ",\"actor\":" + json_string(e.actor) + ",\"caller\":" + json_string(e.caller)
+    out = out + ",\"user\":" + json_string(e.user) + ",\"trace_id\":" + json_string(e.trace_id)
+    out = out + ",\"message_id\":" + json_string(e.message_id) + ",\"rank\":{e.rank}"
+    out = out + ",\"replayed\":" + (e.replayed ? "true" : "false") + ",\"position\":" + json_string(e.position) + "}}"
+    return out
+}
+
+/# The writer of the journal: one for the program, so that entries never mix. #/
+actor class JournalWriter extends Actor {
+    /# Writes one line where `KAM_JOURNAL` says. #/
+    fn write(line : string) {
+        val target : string = os.get_env_or("KAM_JOURNAL", "")
+        if target == "off" {
+            return
+        }
+        if target == "" or target == "-" {
+            io.eprintln(line)
+            return
+        }
+        try {
+            var f : io.file.File = io.file.open(target, io.file.FileMode.APPEND)
+            _ = f.write(line + "\n")
+            f.close()
+        } catch (e : io.IOException) {
+            io.eprintln(line)
+        }
+    }
+}
+
+/# The writer of the program: the one registered, else one made now. #/
+fn journal_writer() -> JournalWriter {
+    if lang.actor.has(JOURNAL_WRITER) {
+        return cast<JournalWriter>(lang.actor.lookup(JOURNAL_WRITER))
+    }
+    var made : JournalWriter = spawn<JournalWriter>()
+    try {
+        lang.actor.register(JOURNAL_WRITER, made)
+    } catch (e : ActorException) {
+        _ = lang.actor.stop(made)
+        return cast<JournalWriter>(lang.actor.lookup(JOURNAL_WRITER))
+    }
+    return made
+}
+
+/#
+Writes an entry of the family « system » for the actor of identity `actor_url`, of what the
+runtime knows of the message under way: an envoi simple, which never raises nor waits
+(13.1, r. 13). `level` is `"info"`, `"warn"` or `"error"`.
+#/
+fn journal_system(level : string, message : string, fields : array<struct JournalField>, actor_url : string, caller : string, message_id : string) {
+    var text : string = message
+    var kept : array<struct JournalField> = fields
+    if text.len() > JOURNAL_ENTRY_MAX {
+        text = text.substring(0, JOURNAL_ENTRY_MAX)
+        var cut : struct JournalField = { key: "truncated", value: "true" }
+        kept.append(cut)
+    }
+    var package : string = ""
+    var version : string = ""
+    if actor_url != "" {
+        val declared : frozen array<struct Declaration> = declarations()
+        val rank : int32 = declaration_of_name(declared, parse_url(actor_url).name)
+        if rank >= 0 {
+            package = declared[rank].package
+            version = declared[rank].version
+        }
+    }
+    var entry : struct JournalEntry = {
+        family: JournalFamily.SYSTEM,
+        time_ms: time.now().since_epoch().as_millis(),
+        level: level,
+        message: text,
+        fields: kept,
+        node: runtime_node_label(),
+        namespace: DEFAULT_SPACE,
+        package: package,
+        version: version,
+        actor: actor_url,
+        caller: caller,
+        user: "",
+        trace_id: runtime_trace_id(),
+        message_id: message_id,
+        rank: 0,
+        replayed: false,
+        position: ""
+    }
+    try {
+        journal_writer().write(journal_line(entry))
+    } catch (e : ActorException) {
+        // The journal never stops the work it tells of (13.1, r. 15 quater).
+    }
+}

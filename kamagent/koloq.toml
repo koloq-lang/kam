@@ -1,0 +1,13 @@
+[package]
+name = "kamagent"
+version = "0.1.0"
+description = "The agent of the Koloq Actor Mesh, one per machine"
+license = "MIT OR Apache-2.0"
+authors = ["Koloq contributors"]
+targets = ["kqx"]
+
+[dependencies]
+kam = { path = "../kam" }
+
+[resolution]
+allow_global_libs = false

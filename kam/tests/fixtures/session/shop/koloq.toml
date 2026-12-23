@@ -1,0 +1,16 @@
+# The manifest of the package of the programs of the session's tests: their classes, under
+# the names they publish on the bus `local`.
+[package]
+name = "shop"
+version = "1.0.0"
+targets = ["kqx"]
+
+[[bus.actor]]
+name = "shop.gateway"
+class = "Gateway"
+kind = "single"
+
+[[bus.actor]]
+name = "cart"
+class = "Basket"
+kind = "group"

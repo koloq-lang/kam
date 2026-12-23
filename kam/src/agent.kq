@@ -1,0 +1,456 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// The agent of a session (specification, 4.3, r. 6 to 8; 16.2, r. 1 to 4, 9 to 11): the
+// program `kamagent` in its mode "session". It holds the directory of the bus `local` (3.3)
+// and nothing else: no message between two programs passes through it, and it keeps nothing
+// on the disk -- an agent that starts again learns its directory from the programs.
+module kam
+
+import encoding.toml
+import fs
+import io
+import io.file
+import net.link
+import net.socket
+import os
+import sys
+import time
+
+/# The delay after which an agent nobody uses stops, when its file gives none (16.2, r. 3). #/
+const AGENT_IDLE_MS : int64 = 60000
+
+/# What an agent reads of its file (A.7). #/
+struct AgentSettings {
+    /# The delay of the stop of an agent nobody uses, in milliseconds. #/
+    idle_ms : int64
+}
+
+/# A file of the agent that is refused: the agent does not start (A.7 § 1.4). #/
+class AgentFileException extends Exception {
+    fn init(message : string) {
+        super.init()
+        self.message = message
+    }
+}
+
+/#
+Reads the file of an agent of a session (A.7 § 2.1, 2.10). It is read strictly: a table, a
+key or a value the agent does not know is refused, with its line. This version holds the
+mode `"session"` and its key `idle`; the keys of A.7 it does not serve yet are refused by
+their name, never ignored.
+@param text  The file.
+@throws AgentFileException  The file is refused.
+#/
+fn read_agent_file(text : string) -> struct AgentSettings {
+    var settings : struct AgentSettings = { idle_ms: AGENT_IDLE_MS }
+    var root : encoding.toml.TomlValue = encoding.toml.toml_table()
+    try {
+        root = encoding.toml.parse(text)
+    } catch (e : encoding.toml.TomlException) {
+        throw AgentFileException("it is not TOML: {e.message}")
+    }
+    for var table in root.keys() {
+        if table != "agent" and table != "session" {
+            throw AgentFileException("line {root.key_line(table)}: the agent of a session has no table [{table}] in this version")
+        }
+        if not root.get(table).is_table() {
+            throw AgentFileException("line {root.key_line(table)}: '{table}' is not a table")
+        }
+    }
+    if root.has("agent") {
+        val agent : encoding.toml.TomlValue = root.get("agent")
+        for var key in agent.keys() {
+            if key != "mode" {
+                throw AgentFileException("line {agent.key_line(key)}: [agent] has no key '{key}' in the mode \"session\" of this version")
+            }
+        }
+        if agent.has("mode") {
+            val mode : encoding.toml.TomlValue = agent.get("mode")
+            if not mode.is_string() {
+                throw AgentFileException("line {agent.key_line("mode")}: the mode is not a string")
+            }
+            if mode.as_string() == "machine" or mode.as_string() == "pod" {
+                throw AgentFileException("line {agent.key_line("mode")}: the mode \"{mode.as_string()}\" is not held by this version: it has the mode \"session\"")
+            }
+            if mode.as_string() != "session" {
+                throw AgentFileException("line {agent.key_line("mode")}: the mode is '{mode.as_string()}': it is one of \"session\", \"machine\", \"pod\"")
+            }
+        }
+    }
+    if root.has("session") {
+        val session : encoding.toml.TomlValue = root.get("session")
+        for var key in session.keys() {
+            if key == "roles" or key == "socket" or key == "max_passes" or key == "expose" {
+                throw AgentFileException("line {session.key_line(key)}: the key '{key}' of [session] is not served by this version")
+            }
+            if key != "idle" {
+                throw AgentFileException("line {session.key_line(key)}: [session] has no key '{key}'")
+            }
+        }
+        if session.has("idle") {
+            val idle : encoding.toml.TomlValue = session.get("idle")
+            if not idle.is_string() {
+                throw AgentFileException("line {session.key_line("idle")}: 'idle' is not a duration, such as \"60s\"")
+            }
+            try {
+                settings.idle_ms = time.span(idle.as_string())
+            } catch (e : time.TimeException) {
+                throw AgentFileException("line {session.key_line("idle")}: 'idle' is not a duration, such as \"60s\": {e.message}")
+            }
+            if settings.idle_ms <= 0 {
+                throw AgentFileException("line {session.key_line("idle")}: 'idle' is not a delay above zero")
+            }
+        }
+    }
+    return settings
+}
+
+/# A program of the session, as the agent knows it. #/
+struct Participant {
+    node : string,
+    nonce : string,
+    socket : string,
+    pid : int64
+}
+
+/# An identity of the directory: who holds it. #/
+struct Entry {
+    url : string,
+    name : string,
+    node : string,
+    epoch : uint64
+}
+
+/#
+The directory of the bus of a session (3.3, tier 0), and what an agent of a session is
+besides: the count of the programs that use it, and its stop when none does (16.2, r. 3).
+
+It knows a name once a program that joined declares it (3.3, r. 3); an identity has one
+holder (3.3, r. 7); a program that ends loses what it published, which the agent sees when
+its link is lost (16.2, r. 9). The epoch of an identity never goes back while the agent
+runs, and starts from the clock, so that it does not go back when the agent starts again.
+#/
+actor class Directory extends Actor implements AgentDirectory, LinkHub {
+    private var dir : string = ""
+    private var idle_ms : int64 = AGENT_IDLE_MS
+    private var stops : bool = false
+    private var participants : map<string, struct Participant> = {}
+    private var declared : map<string, array<struct NameDecl>> = {}
+    private var entries : map<string, struct Entry> = {}
+    private var epochs : map<string, uint64> = {}
+
+    /#
+    Sets the agent up: its directory of the session, its delay, and whether it ends its
+    process when nobody uses it (the agent does; a directory under test does not).
+    #/
+    fn setup(dir : string, idle_ms : int64, stops : bool) var {
+        self.dir = dir
+        self.idle_ms = idle_ms
+        self.stops = stops
+        self.scheduleOnce("idle", self.idle_ms)
+    }
+
+    fn join(node : string, nonce : string, socket : string, pid : int64, names : array<struct NameDecl>) var -> int32 {
+        if self.participants.contains(node) and self.participants[node].nonce != nonce {
+            return DIR_NODE_TAKEN
+        }
+        var one : struct Participant = { node: node, nonce: nonce, socket: socket, pid: pid }
+        self.participants[node] = one
+        self.declared[node] = clone names
+        self.cancelTimer("idle")
+        return DIR_OK
+    }
+
+    /# The declaration of `name` by the program `node`, or by any program for an empty node. #/
+    private fn declares(node : string, name : string) -> struct Known {
+        var known : struct Known = { known: false, name: name, kind: "", package: "", nomad: false }
+        for val (who, names) in self.declared {
+            if node != "" and who != node {
+                continue
+            }
+            for var one in names {
+                if one.name == name {
+                    known.known = true
+                    known.kind = one.kind
+                    known.package = one.package
+                    known.nomad = one.nomad
+                    return known
+                }
+            }
+        }
+        return known
+    }
+
+    fn publish(node : string, url : string, name : string, epoch : uint64) var -> struct Grant {
+        var grant : struct Grant = { status: DIR_OK, epoch: epoch, holder: "" }
+        if not self.participants.contains(node) {
+            grant.status = DIR_NOT_JOINED
+            return grant
+        }
+        if not self.declares(node, name).known {
+            // A name is published only when the manifest of the program declares it (16.2, r. 6).
+            grant.status = DIR_UNDECLARED
+            return grant
+        }
+        if self.entries.contains(url) {
+            val entry : struct Entry = self.entries[url]
+            if entry.node != node {
+                grant.status = DIR_TAKEN
+                grant.holder = entry.node
+                return grant
+            }
+            grant.epoch = entry.epoch
+            return grant
+        }
+        val last : uint64 = self.epochs.get_or(url, 0)
+        if grant.epoch <= last {
+            grant.epoch = last + 1
+        }
+        self.epochs[url] = grant.epoch
+        var entry : struct Entry = { url: url, name: name, node: node, epoch: grant.epoch }
+        self.entries[url] = entry
+        return grant
+    }
+
+    fn withdraw(node : string, url : string) var -> bool {
+        if not self.entries.contains(url) or self.entries[url].node != node {
+            return false
+        }
+        _ = self.entries.remove(url)
+        return true
+    }
+
+    fn find(url : string, name : string) -> struct Found {
+        var found : struct Found = { status: DIR_OK, node: "", socket: "", epoch: 0 }
+        if self.entries.contains(url) {
+            val entry : struct Entry = self.entries[url]
+            found.node = entry.node
+            found.epoch = entry.epoch
+            found.socket = self.participants[entry.node].socket
+            return found
+        }
+        // An unknown name is told from an unknown key (3.3, r. 6).
+        found.status = self.declares("", name).known ? DIR_UNKNOWN_IDENTITY : DIR_UNKNOWN_NAME
+        return found
+    }
+
+    fn keys(prefix : string) -> array<string> {
+        var found : array<string> = []
+        for var url in self.entries.keys() {
+            if url.starts_with(prefix) {
+                found.append(url.substring(prefix.len(), url.len()))
+            }
+        }
+        return mov found
+    }
+
+    fn describe(name : string) -> struct Known {
+        return self.declares("", name)
+    }
+
+    /# The programs that use the agent, now. #/
+    fn count() -> int32 {
+        return self.participants.len()
+    }
+
+    /# A program made a link to the agent: the agent watches it. #/
+    fn linked(node : string, nonce : string, link : Actor) {
+        val watch : LinkWatch = spawn<LinkWatch>()
+        watch.watch(cast<net.link.Link>(link), self(), node, nonce)
+    }
+
+    /# The link of a program is lost: the program ended, and what it published is withdrawn (16.2, r. 9). #/
+    fn unlinked(node : string, nonce : string, reason : string) var {
+        if not self.participants.contains(node) or self.participants[node].nonce != nonce {
+            return
+        }
+        val gone : struct Participant = self.participants[node]
+        _ = self.participants.remove(node)
+        _ = self.declared.remove(node)
+        for var url in self.entries.keys() {
+            if self.entries[url].node == node {
+                _ = self.entries.remove(url)
+            }
+        }
+        if self.stops and gone.socket.starts_with(self.dir + "/kam-") {
+            // What the program left of its own socket.
+            try {
+                if fs.exists(gone.socket) {
+                    fs.remove(gone.socket)
+                }
+                if fs.exists(gone.socket + ".lock") {
+                    fs.remove(gone.socket + ".lock")
+                }
+            } catch (e : fs.FsException) {
+            }
+        }
+        if self.participants.len() == 0 {
+            self.scheduleOnce("idle", self.idle_ms)
+        }
+    }
+
+    /# Nobody used the agent for its delay: it stops (16.2, r. 3). #/
+    override fn onTimer(name : string) {
+        if self.participants.len() > 0 or not self.stops {
+            return
+        }
+        try {
+            fs.remove("{self.dir}/{AGENT_SOCKET}")
+            fs.remove("{self.dir}/{AGENT_PID_FILE}")
+        } catch (e : fs.FsException) {
+        }
+        os.exit(0)
+    }
+}
+
+fn agent_usage() -> int32 {
+    io.eprintln("usage: kamagent --session [--dir DIR] [--file FILE] [--idle DELAY]")
+    io.eprintln("       kamagent --version")
+    io.eprintln("The agent of a session is a node: kqvm --host --node {AGENT_NODE} kamagent.kqx --session")
+    return 2
+}
+
+/# The file of the agent of a session: `KAM_AGENT_FILE`, else `kam/agent.toml` under the user's Koloq directory. #/
+fn agent_file() -> string {
+    val named : string = os.get_env_or("KAM_AGENT_FILE", "")
+    if named != "" {
+        return named
+    }
+    var home : string = os.get_env_or("KOLOQ_HOME", "")
+    if home == "" {
+        home = sys.home_dir() + "/.koloq"
+    }
+    return home + "/kam/agent.toml"
+}
+
+/#
+The program `kamagent`: the agent of the Koloq Actor Mesh. This version has its mode
+"session" (4.3, r. 6): started by the first program that opens the bus of the session, as
+the node `kamagent`, it serves the directory of the bus `local` on a local socket of the
+directory of the session, and stops when no program has used it for its delay.
+
+    kamagent --session [--dir DIR] [--file FILE] [--idle DELAY]
+    kamagent --version
+
+`--dir` is the directory of the session (by default the one a program finds, 16.2, r. 2);
+`--file` its file (A.7; by default `KAM_AGENT_FILE`, else `kam/agent.toml` under the user's
+Koloq directory, read when it is there); `--idle` its delay, over the file's.
+@param args  The arguments of the program, as `os.args()` gives them.
+@returns     The exit status: 0, 1 when the agent cannot start, 2 for a wrong usage. An
+             agent that serves does not return: it ends its process when it stops.
+@since 0.1
+#/
+export fn run_agent(args : array<string>) -> int32 {
+    if args.len() == 2 and args[1] == "--version" {
+        io.println("kamagent " + version())
+        return 0
+    }
+    var session : bool = false
+    var dir : string = ""
+    var file : string = ""
+    var idle : string = ""
+    var i : int32 = 1
+    while i < args.len() {
+        val arg : string = args[i]
+        if arg == "--session" {
+            session = true
+        } else if (arg == "--dir" or arg == "--file" or arg == "--idle") and i + 1 < args.len() {
+            i += 1
+            if arg == "--dir" {
+                dir = args[i]
+            } else if arg == "--file" {
+                file = args[i]
+            } else {
+                idle = args[i]
+            }
+        } else {
+            return agent_usage()
+        }
+        i += 1
+    }
+    if not session {
+        return agent_usage()
+    }
+    var settings : struct AgentSettings = { idle_ms: AGENT_IDLE_MS }
+    val named : bool = file != ""
+    if not named {
+        file = agent_file()
+    }
+    try {
+        if fs.is_file(file) {
+            settings = read_agent_file(io.file.read_file(file))
+        } else if named {
+            io.eprintln("kamagent: the file '{file}' is not there")
+            return 1
+        }
+        if idle != "" {
+            settings.idle_ms = time.span(idle)
+            if settings.idle_ms <= 0 {
+                io.eprintln("kamagent: --idle is not a delay above zero")
+                return 2
+            }
+        }
+    } catch (e : AgentFileException) {
+        io.eprintln("kamagent: the file '{file}' is refused: {e.message}")
+        return 1
+    } catch (e : time.TimeException) {
+        io.eprintln("kamagent: --idle is not a duration, such as 60s: {e.message}")
+        return 2
+    } catch (e : io.IOException) {
+        io.eprintln("kamagent: the file '{file}' cannot be read: {e.message}")
+        return 1
+    }
+    if dir != "" {
+        os.set_env("KAM_SESSION_DIR", dir)
+    }
+    try {
+        val own : struct NodeSelf = runtime_node()
+        if own.node != AGENT_NODE {
+            io.eprintln("kamagent: the agent of a session is the node '{AGENT_NODE}': start it with kqvm --host --node {AGENT_NODE} kamagent.kqx --session")
+            return 1
+        }
+        dir = session_dir_ready()
+        var running : fs.FileLock = fs.try_lock("{dir}/{AGENT_RUN_LOCK}")
+        if not running.is_held() {
+            io.eprintln("kamagent: an agent already serves the session of '{dir}'")
+            return 0
+        }
+        // Its process, then its incarnation: the key of its directory (see AGENT_DIRECTORY).
+        val incarnation : string = "{time.now().since_epoch().as_millis()}-{sys.process_id()}"
+        io.file.write_file("{dir}/{AGENT_PID_FILE}", "{sys.process_id()}\n{incarnation}\n")
+        val path : string = "{dir}/{AGENT_SOCKET}"
+        if fs.exists(path) {
+            // What an agent that ended without notice left: nobody holds the lock.
+            fs.remove(path)
+        }
+        var server : net.socket.Socket = local_socket()
+        server.bind_path(path)
+        if os.platform() != "windows" {
+            fs.set_mode(path, 384)
+        }
+        server.listen(64)
+        val directory : Directory = spawn<Directory>()
+        net.link.bind(directory, agent_directory_url(incarnation), AGENT_DIRECTORY_EPOCH, AGENT_DIRECTORY_EPOCH)
+        await directory.setup(dir, settings.idle_ms, true)
+        val acceptor : Acceptor = spawn<Acceptor>()
+        // The lock is held until the process ends: the agent serves from here on.
+        acceptor.serve(mov server, own.user, directory)
+        while true {
+            time.sleep(time.Duration.from_seconds(3600))
+        }
+    } catch (e : BusUnavailableException) {
+        io.eprintln("kamagent: {e.message}")
+        return 1
+    } catch (e : net.socket.SocketException) {
+        io.eprintln("kamagent: the socket of the session cannot be opened: {e.message}")
+        return 1
+    } catch (e : net.link.LinkException) {
+        io.eprintln("kamagent: {e.message}")
+        return 1
+    } catch (e : fs.FsException) {
+        io.eprintln("kamagent: the directory of the session cannot be used: {e.message}")
+        return 1
+    }
+    return 0
+}

@@ -1,0 +1,409 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// The links of the bus of a session (specification, 16.2; 16.1, r. 9, 10): the directory of
+// the session, the local sockets of the agent and of the programs, and how two of them make
+// a link of `net.link` on a local socket. The agent and every program are nodes of the
+// virtual machine (`kqvm --host --node NAME`): a link is made between two nodes only.
+//
+// A link is two connections to the socket of the node that listens, the control lane then
+// the data lane. Each opens with one line, which the virtual machine's handshake follows:
+//
+//     KAM/1 <lane> <nonce> <node>\n        lane: C or D; nonce: the same on both lanes
+//
+// The node that listens reads who is at the other end from the system (16.2, r. 7), refuses
+// a peer of another user, and gives the two connections to the machine under the name the
+// line gave; the machine checks that name in its own handshake.
+module kam
+
+import fs
+import fs.temp
+import net.link
+import net.socket
+import os
+import sys
+import text
+import time
+
+/# The name of the bus of a session (4.3, r. 8). #/
+const SESSION_BUS : string = "local"
+/# The node the agent of a session is. #/
+const AGENT_NODE : string = "kamagent"
+/# The socket of the agent, the lock of who starts it, the lock an agent holds while it runs. #/
+const AGENT_SOCKET : string = "kam-agent.sock"
+const AGENT_START_LOCK : string = "kam-agent.start"
+const AGENT_RUN_LOCK : string = "kam-agent.run"
+/# The file where a running agent writes its process identifier, then its incarnation, one a line. #/
+const AGENT_PID_FILE : string = "kam-agent.pid"
+/# The version of the opening line of a lane. #/
+const LANE_VERSION : string = "KAM/1"
+/# The longest path of a local socket on every system (`net.socket`). #/
+const SOCKET_PATH_MAX : int32 = 103
+/# How long a node waits for the opening line of a lane, in milliseconds. #/
+const LANE_WAIT_MS : int64 = 5000
+/# The variable of the environment where the program keeps the node it read: `<pid> <node>`. #/
+const NODE_KEPT : string = "KAM_NODE_SELF"
+
+/# What a program knows of itself on a session: the node it is, and its user as the system names it on a socket. #/
+struct NodeSelf {
+    node : string,
+    user : string
+}
+
+/# A link this node asked for, with the nonce its lanes opened under. #/
+struct Dialed {
+    link : net.link.Link,
+    nonce : string
+}
+
+/# The opening line of a lane, read; `fault` says why it is refused, empty when it is not. #/
+struct Lane {
+    fault : string,
+    lane : string,
+    nonce : string,
+    node : string
+}
+
+/# What is told of the links of a node: the one who listens, and the one who watches a link. #/
+actor interface LinkHub {
+    /# A node made a link to this one; `link` is a `net.link.Link`. #/
+    fn linked(node : string, nonce : string, link : Actor)
+    /# The link of this nonce to the node is lost. #/
+    fn unlinked(node : string, nonce : string, reason : string)
+}
+
+fn session_fault(what : string, detail : string) -> BusUnavailableException {
+    return BusUnavailableException(what, SESSION_BUS, detail)
+}
+
+/#
+The directory of the session (16.2, r. 2): `KAM_SESSION_DIR` when it is set; the runtime
+directory of the session when the system gives one (`$XDG_RUNTIME_DIR/koloq`); else `run`
+under the user's Koloq directory (`$KOLOQ_HOME`, or `.koloq` in the home directory).
+#/
+fn session_dir() -> string {
+    val named : string = os.get_env_or("KAM_SESSION_DIR", "")
+    if named != "" {
+        return named
+    }
+    val runtime_dir : string = os.get_env_or("XDG_RUNTIME_DIR", "")
+    if runtime_dir != "" and os.platform() != "windows" {
+        return runtime_dir + "/koloq"
+    }
+    var home : string = os.get_env_or("KOLOQ_HOME", "")
+    if home == "" {
+        home = sys.home_dir() + "/.koloq"
+    }
+    return home + "/run"
+}
+
+/#
+The directory of the session, there and the user's alone: created for the user only when it
+is missing, refused when other accounts may read or write it (16.2, r. 2). Windows gives a
+directory no such bits: there it is the user's by its place, under the user's profile.
+@throws BusUnavailableException  The directory cannot be made, or is open to other accounts.
+#/
+fn session_dir_ready() -> string {
+    val dir : string = session_dir()
+    try {
+        if not fs.is_dir(dir) {
+            fs.mkdir_all(dir, 448)
+        }
+        if os.platform() != "windows" {
+            val mode : int32 = fs.mode(dir)
+            if (mode & 63) != 0 {
+                throw session_fault("the directory of the session, '{dir}', is open to other accounts (mode {mode:o}): it must be the user's alone (0700)", dir)
+            }
+        }
+    } catch (e : fs.FsException) {
+        throw session_fault("the directory of the session, '{dir}', cannot be used: {e.message}", dir)
+    }
+    if dir.bytes().len() + 1 + AGENT_SOCKET.bytes().len() + 8 > SOCKET_PATH_MAX {
+        throw session_fault("the directory of the session, '{dir}', is too long for a local socket: its sockets must hold in {SOCKET_PATH_MAX} bytes", dir)
+    }
+    return dir
+}
+
+fn local_socket() -> net.socket.Socket {
+    return net.socket.Socket.create(net.socket.AddressFamily.LOCAL, net.socket.SocketType.STREAM)
+}
+
+/# One end of the link a node makes to itself to read its own name. #/
+actor class SelfProbe extends Actor {
+    fn attempt(var control : net.socket.RawSocket, var data : net.socket.RawSocket) -> string {
+        var said : string = ""
+        try {
+            val made : net.link.Link = net.link.adopt_local("?", control, data)
+            made.close()
+        } catch (e : net.link.LinkException) {
+            said = e.message
+        }
+        self.stop()
+        return said
+    }
+}
+
+/#
+The node this program is, and its user as the system names it on a local socket. Koloq
+1.0.0-rc.2 has no function that gives the name of `--node`: the program makes a link to
+itself under a name no node has, and the refusal of the handshake names the node. The node
+is empty when the program is not one. The socket of the reading lives in the directory of
+the temporary files, for the time of the reading: a program that is no node leaves the
+directory of the session alone.
+The reading is kept for the measures and the journal (`runtime_node_label`).
+@throws BusUnavailableException  The local socket, or the reading, fails.
+#/
+fn runtime_node() -> struct NodeSelf {
+    val self_is : struct NodeSelf = read_node()
+    os.set_env(NODE_KEPT, "{sys.process_id()} {self_is.node}")
+    return self_is
+}
+
+/#
+The node the program is, as the measures and the journal name it (13.2, r. 30): the node read
+by `runtime_node`, else, when the program is no node or has not read it yet, its machine and
+its process, `<host>:<pid>`. It reads nothing itself: the reading waits for an actor, which a
+hook of a message must not do. The reading is kept in the process's environment, which every
+actor of the program sees; the process identifier tells it from that of a parent.
+#/
+fn runtime_node_label() -> string {
+    val kept : string = os.get_env_or(NODE_KEPT, "")
+    val mark : string = "{sys.process_id()} "
+    if kept.starts_with(mark) and kept.len() > mark.len() {
+        return kept.substring(mark.len(), kept.len())
+    }
+    return "{sys.hostname()}:{sys.process_id()}"
+}
+
+/# Reads the node the program is once, for `runtime_node_label`; a reading that fails leaves `<host>:<pid>`. #/
+fn learn_node() {
+    if os.get_env_or(NODE_KEPT, "").starts_with("{sys.process_id()} ") {
+        return
+    }
+    try {
+        _ = runtime_node()
+    } catch (e : BusUnavailableException) {
+        os.set_env(NODE_KEPT, "{sys.process_id()} ")
+    }
+}
+
+fn read_node() -> struct NodeSelf {
+    var self_is : struct NodeSelf = { node: "", user: "" }
+    val dir : string = fs.temp.temp_dir()
+    val path : string = "{dir}/kam-self-{sys.process_id()}-{random_id().substring(0, 8)}.sock"
+    var said : string = ""
+    try {
+        if fs.exists(path) {
+            fs.remove(path)
+        }
+        var server : net.socket.Socket = local_socket()
+        server.bind_path(path)
+        server.listen(2)
+        var control : net.socket.Socket = local_socket()
+        control.connect_path(path)
+        var control_here : net.socket.Socket = server.accept()
+        var data : net.socket.Socket = local_socket()
+        data.connect_path(path)
+        var data_here : net.socket.Socket = server.accept()
+        val me : struct net.socket.PeerIdentity = control_here.peer_identity()
+        if me.process_id != -1 and me.process_id != sys.process_id() {
+            throw session_fault("the program cannot read the node it is: another process answered on its socket", dir)
+        }
+        self_is.user = me.user_id
+        val other : SelfProbe = spawn<SelfProbe>()
+        var control_raw : net.socket.RawSocket = control.raw()
+        var data_raw : net.socket.RawSocket = data.raw()
+        var theirs = async other.attempt(mov control_raw, mov data_raw)
+        try {
+            val made : net.link.Link = net.link.adopt_local("?", control_here.raw(), data_here.raw())
+            made.close()
+        } catch (e : net.link.LinkException) {
+            said = e.message
+        }
+        _ = await theirs
+        server.close()
+        fs.remove(path)
+    } catch (e : net.socket.SocketException) {
+        throw session_fault("the program cannot open a local socket in '{dir}' to read the node it is: {e.message}", dir)
+    } catch (e : fs.FsException) {
+        throw session_fault("the program cannot use '{dir}' to read the node it is: {e.message}", dir)
+    }
+    if said == "" {
+        // The link was made: the node is named as the probe named its peer.
+        self_is.node = "?"
+        return self_is
+    }
+    if said.contains("only in a node") {
+        return self_is
+    }
+    val mark : string = "the peer is the node '"
+    val at : int32 = said.find(mark)
+    val end : int32 = said.find("', not '")
+    if at < 0 or end < at + mark.len() {
+        throw session_fault("the program cannot read the node it is: {said}", dir)
+    }
+    self_is.node = said.substring(at + mark.len(), end)
+    return self_is
+}
+
+/# Why a node name cannot go in the opening line of a lane; empty when it can. #/
+fn node_fault(node : string) -> string {
+    if node == "" {
+        return "the name is empty"
+    }
+    for var b in node.bytes() {
+        if b <= 32 or b == 127 {
+            return "the name has a space or a control character"
+        }
+    }
+    return ""
+}
+
+/# Opens one lane to the socket at `path`: connects, checks the user at the other end, writes the opening line. #/
+fn dial_lane(var lane : net.socket.Socket, path : string, letter : string, nonce : string, own : struct NodeSelf) {
+    lane.connect_path(path)
+    val peer : struct net.socket.PeerIdentity = lane.peer_identity()
+    if peer.user_id != own.user {
+        var refused : net.socket.SocketException = net.socket.SocketException()
+        refused.message = "the socket '{path}' is held by another user of the system: refused"
+        throw refused
+    }
+    val line : string = "{LANE_VERSION} {letter} {nonce} {own.node}\n"
+    _ = lane.send(line.bytes())
+}
+
+/#
+Makes a link to the node `peer`, which listens on the local socket at `path`. Those who make
+a link to one socket do it one at a time, under a lock beside the socket, so that the two
+lanes of one arrive together.
+@throws net.socket.SocketException  Nobody listens on the socket, or another user holds it.
+@throws net.link.LinkException      The handshake of the link fails.
+@throws fs.FsException              The lock cannot be taken.
+#/
+fn dial(path : string, peer : string, own : struct NodeSelf) -> struct Dialed {
+    val nonce : string = random_id()
+    var turn : fs.FileLock = fs.lock(path + ".lock")
+    var control : net.socket.Socket = local_socket()
+    var data : net.socket.Socket = local_socket()
+    try {
+        dial_lane(control, path, "C", nonce, own)
+        dial_lane(data, path, "D", nonce, own)
+    } catch (e : net.socket.SocketException) {
+        control.close()
+        data.close()
+        turn.unlock()
+        throw e
+    }
+    turn.unlock()
+    var dialed : struct Dialed = { link: net.link.adopt_local(peer, control.raw(), data.raw()), nonce: nonce }
+    return dialed
+}
+
+/# Reads the opening line of a lane just accepted, and checks the user at the other end. #/
+fn read_lane(var lane : net.socket.Socket, user : string) -> struct Lane {
+    var read : struct Lane = { fault: "", lane: "", nonce: "", node: "" }
+    try {
+        val peer : struct net.socket.PeerIdentity = lane.peer_identity()
+        if peer.user_id != user {
+            read.fault = "the peer is another user of the system"
+            return read
+        }
+        lane.set_timeout(time.Duration.from_millis(LANE_WAIT_MS))
+        var bytes : array<uint8> = []
+        while true {
+            val got : array<uint8> = lane.recv(1)
+            if got.len() == 0 {
+                read.fault = "the peer sent no opening line"
+                return read
+            }
+            if got[0] == 10 {
+                break
+            }
+            bytes.append(got[0])
+            if bytes.len() > 400 {
+                read.fault = "the opening line is too long"
+                return read
+            }
+        }
+        lane.set_timeout(time.Duration.from_millis(0))
+        val line : string = bytes.from_utf8()
+        val fields : array<string> = line.split(" ")
+        if fields.len() != 4 or fields[0] != LANE_VERSION {
+            read.fault = "the opening line is not one of {LANE_VERSION}"
+            return read
+        }
+        read.lane = fields[1]
+        read.nonce = fields[2]
+        read.node = fields[3]
+    } catch (e : net.socket.SocketException) {
+        read.fault = e.message
+    }
+    return read
+}
+
+/#
+The one who listens on the local socket of a node: it takes the lanes two by two, refuses
+a peer of another user (16.2, r. 7), gives the two connections to the virtual machine, and
+tells its hub of the link. It listens until the socket is closed: its only message never
+ends, which keeps the program running.
+#/
+actor class Acceptor extends Actor {
+    fn serve(var server : net.socket.Socket, user : string, hub : LinkHub) {
+        while true {
+            var control : net.socket.Socket = local_socket()
+            try {
+                control = server.accept()
+            } catch (e : net.socket.SocketException) {
+                return
+            }
+            val first : struct Lane = read_lane(control, user)
+            if first.fault != "" or first.lane != "C" or node_fault(first.node) != "" {
+                control.close()
+                continue
+            }
+            var data : net.socket.Socket = local_socket()
+            try {
+                data = server.accept()
+            } catch (e : net.socket.SocketException) {
+                control.close()
+                return
+            }
+            val second : struct Lane = read_lane(data, user)
+            if second.fault != "" or second.lane != "D" or second.nonce != first.nonce or second.node != first.node {
+                control.close()
+                data.close()
+                continue
+            }
+            try {
+                val made : net.link.Link = net.link.adopt_local(first.node, control.raw(), data.raw())
+                hub.linked(first.node, first.nonce, made)
+            } catch (e : net.link.LinkException) {
+                // Refused by the machine's handshake: the peer is told by its own.
+            }
+        }
+    }
+}
+
+/# The one who watches one link, and tells its hub when it is lost. #/
+actor class LinkWatch extends Actor {
+    private var hub : LinkHub
+    private var node : string = ""
+    private var nonce : string = ""
+
+    fn watch(link : net.link.Link, hub : LinkHub, node : string, nonce : string) var {
+        self.hub = hub
+        self.node = node
+        self.nonce = nonce
+        subscribe link.lost
+        val open : bool = await link.is_open()
+        if not open {
+            self.hub.unlinked(self.node, self.nonce, "the link was lost before it was watched")
+            self.stop()
+        }
+    }
+
+    fn on_lost(reason : string) handles net.link.Link.lost {
+        self.hub.unlinked(self.node, self.nonce, reason)
+        self.stop()
+    }
+}

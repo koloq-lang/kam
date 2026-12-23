@@ -1,0 +1,8 @@
+# The Koloq Actor Mesh: one workspace, one lock, one target directory.
+[workspace]
+members = ["compat/metrics", "kam", "kamagent", "kam-bench", "examples/*"]
+
+# The Koloq toolchain the mesh is built and checked with: tests/koloq-build names the
+# published build the gate installs and uses (b37 = 1.0.0-rc.2).
+[toolchain]
+required = ">=1.0.0-rc.2"

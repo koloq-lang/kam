@@ -1,0 +1,597 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+/#
+The bench of the Koloq Actor Mesh (specification, 19.4; A.13 § 11), at tier 0: several
+programs of one user and the agent of their session, real processes on the machine of the
+test (the level N0 of the bench).
+
+A test makes a session (`session()`): a directory of its own, the user's alone, with a file
+of the agent whose delays the test gives. It starts programs in it, each a node of the
+virtual machine (`kqvm --host --node NAME`), stops them, freezes them, kills the agent, and
+joins the bus of the session itself (`TestSession.bus()`). A test waits for a state, never
+for a delay (19.4, r. 2): `wait_until` takes what it waits for, as a text and as a check, and
+fails by saying it once its bound is past.
+
+Every fault is a call of the test, at a moment it chooses (19.4, r. 4); what the test draws
+by chance it draws from the session's seed (`draw`, `pick`), which it prints, so that a run
+that failed is played again under the same draws (19.4, r. 6). The delays of a session --
+the bound of a wait, the idle delay of the agent -- are parameters: the test gives
+them, or the environment of the run does (`KAM_TEST_WAIT`, `KAM_TEST_IDLE`, `KAM_TEST_SEED`).
+
+In this version the module is part of the library `kam`, not a test dependency of its own
+(19.3, r. 1), so that `kam-bench` runs the scenarios it holds; and a program joins the bus
+of one session only: the first whose bus it opens.
+@since 0.1
+#/
+module kam.testing
+
+import fs
+import fs.temp
+import io
+import io.file
+import os
+import os.signal
+import path
+import process
+import random
+import sys
+import time
+import kam
+
+/# The bound of a wait when nothing gives one: 20 s. #/
+const WAIT_MS : int64 = 20000
+/# The idle delay of the agent of a test session when nothing gives one: 5 s. #/
+const IDLE_MS : int64 = 5000
+/# How often a wait looks at its state again. #/
+const POLL_MS : int64 = 20
+
+/#
+The delays of a session of the bench: each is a parameter of the run.
+@since 0.1
+#/
+export struct Durations {
+    /# The bound of a wait, beyond which the test fails (19.4, r. 2), in milliseconds. #/
+    wait_ms : int64,
+    /# The delay after which the agent nobody uses stops (16.2, r. 3), in milliseconds. #/
+    idle_ms : int64
+}
+
+/#
+A wait whose bound is past: the state it waited for did not come.
+@since 0.1
+#/
+export class WaitException extends Exception {
+    /# What the test waited for. #/
+    val what : string
+    /# How long it waited, in milliseconds. #/
+    val waited_ms : int64
+
+    /#
+    A wait that failed.
+    @param what       What the test waited for.
+    @param waited_ms  How long it waited, in milliseconds.
+    #/
+    fn init(what : string, waited_ms : int64) {
+        super.init()
+        self.what = what
+        self.waited_ms = waited_ms
+        self.message = "waited {waited_ms} ms for: {what}"
+    }
+}
+
+/#
+A duration of the environment, such as `20s` or `1500ms`: the variable `name` when it is
+set, else `fallback`.
+@throws time.TimeException  The variable is not a duration.
+#/
+fn env_span(name : string, fallback : int64) -> int64 {
+    val text : string = os.get_env_or(name, "")
+    if text == "" {
+        return fallback
+    }
+    return time.span(text)
+}
+
+/#
+The delays of a run: `KAM_TEST_WAIT` and `KAM_TEST_IDLE` when they are set (durations, such
+as `30s`), else 20 s for a wait and 5 s for the idle delay of the agent.
+@returns  The delays.
+@throws time.TimeException  A variable is not a duration.
+@since 0.1
+#/
+export fn durations() -> struct Durations {
+    var d : struct Durations = { wait_ms: env_span("KAM_TEST_WAIT", WAIT_MS), idle_ms: env_span("KAM_TEST_IDLE", IDLE_MS) }
+    return d
+}
+
+/#
+The seed of a run: `KAM_TEST_SEED` when it is set, else one drawn from the clock.
+@returns  The seed.
+@since 0.1
+#/
+export fn seed() -> uint64 {
+    val text : string = os.get_env_or("KAM_TEST_SEED", "")
+    if text != "" {
+        return cast<uint64>(text)
+    }
+    return cast<uint64>(time.now().epoch_nanos % 1000000000) + 1
+}
+
+/#
+Waits until `check` holds, `timeout_ms` at most: the test waits for a state, never for a
+delay (19.4, r. 2). The check is looked at once at once, then every 20 ms.
+@param what        What the test waits for, as the failure says it ("the agent stopped").
+@param check       Whether the state is there.
+@param timeout_ms  The bound, in milliseconds.
+@throws WaitException  The bound is past and the state did not come.
+@since 0.1
+#/
+export fn wait_until(what : string, check : fn() -> bool, timeout_ms : int64) {
+    wait_for(what, check, timeout_ms)
+}
+
+fn wait_for(what : string, check : fn() -> bool, timeout_ms : int64) {
+    val started : time.Instant = time.monotonic()
+    val limit : time.Deadline = time.Deadline.after(time.Duration.from_millis(timeout_ms))
+    while not check() {
+        if limit.expired() {
+            throw WaitException(what, started.elapsed().as_millis())
+        }
+        time.sleep(time.Duration.from_millis(POLL_MS))
+    }
+}
+
+/#
+Tells the session that started this program that it is ready: writes the file the session
+named for it (`KAM_TEST_READY`). A program started outside a session does nothing.
+@since 0.1
+#/
+export fn mark_ready() {
+    val file : string = os.get_env_or("KAM_TEST_READY", "")
+    if file != "" {
+        io.file.write_file(file, "ready\n")
+    }
+}
+
+/# The program that runs: its path, made absolute so that a program it starts finds it from anywhere. #/
+fn this_program() -> string {
+    val own : string = os.args()[0]
+    if path.Path.create(own).is_absolute() {
+        return own
+    }
+    return path.Path.create(fs.cwd()).join(own).to_string()
+}
+
+/# Sends a signal to a process by its number, which no `process.Child` of this program holds. #/
+fn signal_pid(pid : int64, sig : string) {
+    var cmd : process.Command = process.Command.create("kill")
+    if os.platform() == "windows" {
+        cmd = process.Command.create("taskkill")
+        _ = cmd.arg("/F")
+        _ = cmd.arg("/PID")
+    } else {
+        _ = cmd.arg("-" + sig)
+    }
+    _ = cmd.arg("{pid}")
+    _ = cmd.stdout(process.Stdio.NULL)
+    _ = cmd.stderr(process.Stdio.NULL)
+    _ = cmd.run()
+}
+
+/#
+A program the session started, a node of its own.
+@since 0.1
+#/
+export class TestProgram {
+    /# Its node, its name in the session. #/
+    val node : string
+    /# The file it writes when it is ready (`mark_ready`). #/
+    val ready_file : string
+    /# Its process. #/
+    var child : process.Child
+    /# Whether it was seen to end. #/
+    var ended : bool = false
+
+    /#
+    A program the session started.
+    @param node        Its node.
+    @param ready_file  The file it writes when ready.
+    @param child       Its process.
+    #/
+    fn init(node : string, ready_file : string, var child : process.Child) {
+        self.node = node
+        self.ready_file = ready_file
+        self.child = mov child
+    }
+
+    /#
+    Its process number.
+    @returns  The process number.
+    #/
+    fn pid() -> int32 {
+        return self.child.pid()
+    }
+
+    /#
+    Whether it said it is ready.
+    @returns  Whether the ready file is there.
+    #/
+    fn ready() -> bool {
+        return fs.exists(self.ready_file)
+    }
+
+    /# Whether its process has ended; it is then reaped. #/
+    fn has_ended() var -> bool {
+        if not self.ended and self.child.wait_timeout(time.Duration.from_millis(0)) {
+            self.ended = true
+        }
+        return self.ended
+    }
+
+    /# Kills it (`SIGKILL`; on Windows, `taskkill /F`), and reaps it. #/
+    fn kill() var {
+        if self.ended {
+            return
+        }
+        self.child.kill()
+        _ = self.child.wait()
+        self.ended = true
+    }
+
+    /# Asks it to stop (`SIGTERM`), and waits until it has. #/
+    fn terminate() var {
+        if self.ended {
+            return
+        }
+        self.child.signal(os.signal.Signal.SIGTERM)
+        _ = self.child.wait()
+        self.ended = true
+    }
+
+    /# Freezes it (`SIGSTOP`): the process is there and does nothing (19.4, r. 3). Not on Windows. #/
+    fn pause() {
+        self.child.signal(os.signal.Signal.SIGSTOP)
+    }
+
+    /# Lets a frozen program go on (`SIGCONT`). #/
+    fn resume() {
+        self.child.signal(os.signal.Signal.SIGCONT)
+    }
+}
+
+/#
+A session of the bench: a directory of its own, the programs started in it, its agent, its
+seed and its delays. A session is stopped by `stop`, which ends what it started.
+@since 0.1
+#/
+export class TestSession {
+    private val dir_path : string
+    private val seed_value : uint64
+    private val delays : struct Durations
+    private var rng : random.Rng
+    private var programs : map<string, TestProgram> = {}
+    // Every program started, in order: a node started again does not hide the one before.
+    private var started_programs : array<TestProgram> = []
+    private var program_path : string
+    private var agent_path : string = ""
+
+    /#
+    A session, its directory made (the user's alone) and the file of its agent written.
+    @param seed    The seed of its draws.
+    @param delays  Its delays.
+    #/
+    fn init(seed : uint64, delays : struct Durations) {
+        self.seed_value = seed
+        self.delays = delays
+        self.rng = random.Rng.with_seed(seed)
+        self.program_path = this_program()
+        // The directory is the user's alone (16.2, r. 2), its name short enough for the
+        // sockets of the programs.
+        self.dir_path = fs.temp.create_dir_path("kam_")
+        fs.set_mode(self.dir_path, 448)
+        io.file.write_file(self.agent_file(), "[agent]\nmode = \"session\"\n\n[session]\nidle = \"{delays.idle_ms}ms\"\n")
+    }
+
+    /#
+    The directory of the session (`KAM_SESSION_DIR`).
+    @returns  The path of the directory.
+    #/
+    fn dir() -> string {
+        return self.dir_path
+    }
+
+    /#
+    The file of its agent (`KAM_AGENT_FILE`), written with the idle delay of the session.
+    @returns  The path of the file.
+    #/
+    fn agent_file() -> string {
+        return self.dir_path + "/agent.toml"
+    }
+
+    /#
+    The seed the session draws from.
+    @returns  The seed.
+    #/
+    fn seed() -> uint64 {
+        return self.seed_value
+    }
+
+    /#
+    The delays of the session.
+    @returns  The delays.
+    #/
+    fn durations() -> struct Durations {
+        return self.delays
+    }
+
+    /#
+    A number drawn from the seed, in [0, bound).
+    @param bound  The bound, above zero.
+    #/
+    fn draw(bound : int64) var -> int64 {
+        return self.rng.int_range(0, bound)
+    }
+
+    /#
+    An element of `items`, drawn from the seed.
+    @param items    The elements, not empty.
+    @returns        One of them.
+    #/
+    fn pick(items : array<string>) var -> string {
+        return items[self.draw(items.len())]
+    }
+
+    /#
+    The agent the programs of the session start: a `.kqx`, run as the node `kamagent`, or a
+    command (`KAM_AGENT`). By default, the agent built beside the program that starts it.
+    @param kqx  The `.kqx` of the agent, or a command.
+    #/
+    fn use_agent(kqx : string) var {
+        self.agent_path = kqx
+    }
+
+    /#
+    The program the session starts by default: this program, which plays every part, by its
+    arguments.
+    @param kqx  The `.kqx` of the program.
+    #/
+    fn use_program(kqx : string) var {
+        self.program_path = kqx
+    }
+
+    /#
+    Gives `cmd` the environment of the session.
+    @param cmd  The command to start, which receives the variables.
+    #/
+    fn with_env(var cmd : process.Command) {
+        _ = cmd.env("KAM_SESSION_DIR", self.dir_path)
+        _ = cmd.env("KAM_AGENT_FILE", self.agent_file())
+        if self.agent_path != "" {
+            _ = cmd.env("KAM_AGENT", self.agent_path)
+        }
+    }
+
+    /#
+    The command of a part: the program, as the node `node`, with `args`.
+    @param node     The node name.
+    @param kqx      The program to run.
+    @param args     Its arguments.
+    @returns        The command, not started.
+    #/
+    fn command(node : string, kqx : string, args : array<string>) -> process.Command {
+        var cmd : process.Command = process.Command.create("kqvm")
+        _ = cmd.arg("--host")
+        _ = cmd.arg("--node")
+        _ = cmd.arg(node)
+        _ = cmd.arg(kqx)
+        _ = cmd.args(args)
+        self.with_env(cmd)
+        _ = cmd.env("KAM_TEST_READY", "{self.dir_path}/{node}.ready")
+        _ = cmd.stdin(process.Stdio.NULL)
+        return cmd
+    }
+
+    /#
+    Starts a program of the session, as the node `node`: this program (or the one of
+    `use_program`) with `args`. It runs until it ends, or until the session stops it; what it
+    prints is not kept.
+    @throws process.ProcessException  The program cannot be started.
+    @param node  The node name of the program, its name in the session.
+    @param args  The arguments of the program.
+    @returns     The program started.
+    #/
+    fn start(node : string, args : array<string>) var -> TestProgram {
+        return self.start_kqx(node, self.program_path, args)
+    }
+
+    /#
+    Starts `kqx`, a program, as the node `node` of the session.
+    @param node  The node name of the program.
+    @param kqx   The program to run.
+    @param args  Its arguments.
+    @returns     The program started.
+    #/
+    fn start_kqx(node : string, kqx : string, args : array<string>) var -> TestProgram {
+        var cmd : process.Command = self.command(node, kqx, args)
+        _ = cmd.stdout(process.Stdio.NULL)
+        _ = cmd.stderr(process.Stdio.NULL)
+        var child : process.Child = cmd.start()
+        val started : TestProgram = TestProgram(node, "{self.dir_path}/{node}.ready", child)
+        self.started_programs.append(started)
+        self.programs[node] = started
+        return started
+    }
+
+    /#
+    Runs a program of the session to its end, as the node `node`, and gives what it printed;
+    beyond the bound of a wait it is killed.
+    @throws process.ProcessTimeoutException  It did not end within the bound.
+    @param node  The node name of the program.
+    @param args  The arguments of the program.
+    @returns     What the program printed, and how it ended.
+    #/
+    fn run(node : string, args : array<string>) -> process.Output {
+        var cmd : process.Command = self.command(node, self.program_path, args)
+        return cmd.output_timeout(time.Duration.from_millis(self.delays.wait_ms))
+    }
+
+    /#
+    A program the session started, by its node.
+    @param node  The node name.
+    @returns     The program.
+    #/
+    fn part(node : string) -> TestProgram {
+        return self.programs[node]
+    }
+
+    /#
+    Waits until the program `node` says it is ready (`mark_ready`).
+    @param node  The node name of a program of the session.
+    @throws WaitException  The program is not ready within the bound.
+    #/
+    fn wait_ready(node : string) {
+        val started : TestProgram = self.programs[node]
+        self.wait_until("the program '{node}' is ready", || -> bool { return started.ready() })
+    }
+
+    /#
+    Kills the program `node` (`SIGKILL`).
+    @param node  The node name of a program of the session.
+    #/
+    fn kill(node : string) var {
+        var started : TestProgram = self.programs[node]
+        started.kill()
+    }
+
+    /#
+    Freezes the program `node` (`SIGSTOP`), until `resume`.
+    @param node  The node name of a program of the session.
+    #/
+    fn pause(node : string) {
+        self.programs[node].pause()
+    }
+
+    /#
+    Lets the frozen program `node` go on.
+    @param node  The node name of a program of the session.
+    #/
+    fn resume(node : string) {
+        self.programs[node].resume()
+    }
+
+    /#
+    The process number of the agent of the session, as its process file says it; 0 when none runs.
+    @returns  The process number, or 0.
+    #/
+    fn agent_pid() -> int64 {
+        val file : string = self.dir_path + "/kam-agent.pid"
+        try {
+            val first : string = io.file.read_file(file).split("\n")[0].trim()
+            if first != "" {
+                return cast<int64>(first)
+            }
+        } catch (e : io.IOException) {
+        } catch (e : TypeCastException) {
+        }
+        return 0
+    }
+
+    /#
+    Whether an agent listens in the session: its socket is there.
+    @returns  Whether the socket of the agent is there.
+    #/
+    fn agent_listens() -> bool {
+        return fs.exists(self.dir_path + "/kam-agent.sock")
+    }
+
+    /# Kills the agent of the session (`SIGKILL`), when one runs. #/
+    fn kill_agent() {
+        val pid : int64 = self.agent_pid()
+        if pid > 0 {
+            signal_pid(pid, "9")
+        }
+    }
+
+    /# Freezes the agent of the session (`SIGSTOP`), until `resume_agent`. Not on Windows. #/
+    fn pause_agent() {
+        val pid : int64 = self.agent_pid()
+        if pid > 0 {
+            signal_pid(pid, "STOP")
+        }
+    }
+
+    /# Lets the frozen agent go on (`SIGCONT`). #/
+    fn resume_agent() {
+        val pid : int64 = self.agent_pid()
+        if pid > 0 {
+            signal_pid(pid, "CONT")
+        }
+    }
+
+    /#
+    Gives this program the environment of the session, so that `kam.open()` joins its bus.
+    A program joins the bus of one session: the first it opens.
+    #/
+    fn enter() {
+        os.set_env("KAM_SESSION_DIR", self.dir_path)
+        os.set_env("KAM_AGENT_FILE", self.agent_file())
+        if self.agent_path != "" {
+            os.set_env("KAM_AGENT", self.agent_path)
+        }
+    }
+
+    /#
+    The bus of the session, joined by this program: it must be a node (`kqvm --host --node
+    NAME`). The first program that opens it starts the agent.
+    @throws kam.BusUnavailableException  The bus cannot be joined.
+    @returns  The bus of the session.
+    #/
+    fn bus() -> kam.Bus {
+        self.enter()
+        return kam.open(kam.Scope.SESSION)
+    }
+
+    /#
+    Waits until `check` holds, within the bound of the session's waits.
+    @throws WaitException  The bound is past.
+    @param what   What is waited for, said by the failure.
+    @param check  The state, looked at again until it holds.
+    #/
+    fn wait_until(what : string, check : fn() -> bool) {
+        wait_for(what, check, self.delays.wait_ms)
+    }
+
+    /#
+    Stops the session: kills the programs it started that still run, a node started again
+    included, then the agent, and removes its directory.
+    #/
+    fn stop() var {
+        for var started in self.started_programs {
+            started.kill()
+        }
+        self.kill_agent()
+        if fs.exists(self.dir_path) {
+            fs.remove_dir(self.dir_path, true)
+        }
+    }
+}
+
+/#
+A session of the bench, under the seed and the delays of the run (`seed()`, `durations()`).
+@returns  The session, its directory made.
+@since 0.1
+#/
+export fn session() -> TestSession {
+    return TestSession(seed(), durations())
+}
+
+/#
+A session of the bench, under a seed and delays the test gives.
+@param seed    The seed of its draws.
+@param delays  Its delays.
+@returns       The session, its directory made.
+@since 0.1
+#/
+export fn session(seed : uint64, delays : struct Durations) -> TestSession {
+    return TestSession(seed, delays)
+}

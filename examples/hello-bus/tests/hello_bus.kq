@@ -1,0 +1,102 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+/#
+The hello-bus example on the bus of a session, with the bench of tier 0, `kam.testing`: its
+programs are the real ones (`hello_bus.kqx`, each a node of its own), started in a session the
+test makes, and the test joins the bus itself.
+#/
+program hello_bus_test
+
+import fs
+import os
+import path
+import process
+import test
+import kam
+import kam.testing
+import hello_bus
+
+fn quick() -> struct kam.testing.Durations {
+    var d : struct kam.testing.Durations = { wait_ms: 20000, idle_ms: 5000 }
+    return d
+}
+
+/# The directory the workspace built its programs in: two above this test's own (`debug/tests/hello_bus`). #/
+fn built_dir() -> string {
+    var own : path.Path = path.Path.create(os.args()[0])
+    if not own.is_absolute() {
+        own = path.Path.create(fs.cwd()).join(os.args()[0])
+    }
+    return own.parent().parent().parent().to_string()
+}
+
+/# The session of the tests, shared: a program joins the bus of one session only, the first it opens. #/
+var shared : kam.testing.TestSession
+
+fn a_session() -> kam.testing.TestSession {
+    if shared == nil {
+        shared = kam.testing.session(1, quick())
+        shared.use_agent(path.Path.create(built_dir()).join("kamagent.kqx").to_string())
+        shared.use_program(path.Path.create(built_dir()).join("hello_bus.kqx").to_string())
+    }
+    return shared
+}
+
+/# What `lookup` of the echo raises, as a text; "found" when it raises nothing. #/
+fn reaching(bus : kam.Bus) -> string {
+    try {
+        _ = bus.lookup<hello_bus.EchoApi>("kam:hello.echo")
+    } catch (e : kam.UnknownIdentityException) {
+        return "UnknownIdentity"
+    }
+    return "found"
+}
+
+fn test_the_name_is_declared() {
+    val bus : kam.Bus = a_session().bus()
+    val info : struct kam.NameInfo = bus.describe("kam:hello.echo")
+    test.assert_eq<string>(info.kind, "single")
+    test.assert_eq<string>(info.package, "hello_bus")
+}
+
+fn test_nobody_publishes_yet() {
+    var s : kam.testing.TestSession = a_session()
+    test.assert_eq<string>(reaching(s.bus()), "UnknownIdentity")
+    val out : process.Output = s.run("caller", ["call", "anyone?"])
+    test.assert_eq<int32>(out.code, 1)
+}
+
+fn test_one_program_publishes_the_other_calls() {
+    var s : kam.testing.TestSession = a_session()
+    val bus : kam.Bus = s.bus()
+    _ = s.start("echo", ["publish"])
+    s.wait_until("hello.echo is published", || -> bool { return reaching(bus) == "found" })
+    val out : process.Output = s.run("caller", ["call", "hello"])
+    test.assert_eq<int32>(out.code, 0)
+    test.assert_eq<string>(process.stdout_string(out), "echo: hello\n")
+    // The test is a program of the session too: it finds the echo and calls it.
+    val echo : hello_bus.EchoApi = bus.lookup<hello_bus.EchoApi>("kam:hello.echo")
+    val said : string = await echo.echo("again")
+    test.assert_eq<string>(said, "echo: again")
+    // The name goes with the program that published it.
+    s.kill("echo")
+    s.wait_until("hello.echo is withdrawn", || -> bool { return reaching(bus) == "UnknownIdentity" })
+}
+
+fn test_a_wrong_command_line() {
+    val out : process.Output = a_session().run("caller", ["shout"])
+    test.assert_eq<int32>(out.code, 2)
+}
+
+fn main() -> int32 {
+    // The manifest the build deployed for the package, read by the test and the programs it starts.
+    os.set_env("KOLOQ_RESOURCE_PATH", path.Path.create(built_dir()).join("resources").to_string())
+    var runner : test.TestRunner = test.TestRunner()
+    runner.add("the name is declared", test_the_name_is_declared)
+    runner.add("nobody publishes yet", test_nobody_publishes_yet)
+    runner.add("one program publishes, the other calls", test_one_program_publishes_the_other_calls)
+    runner.add("a wrong command line", test_a_wrong_command_line)
+    val code : int32 = runner.run_and_report()
+    a_session().stop()
+    return code
+}

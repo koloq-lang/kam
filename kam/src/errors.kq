@@ -1,0 +1,685 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// The enumerations and the exceptions of the module (specification, A.13 § 12): those of a
+// call and of an access, those of the names and of the bus. Every one derives from
+// `root.RemoteActorException` (`target`: what failed; `detail`: what the mesh adds), but the
+// two that reuse a class of `root`. Those of the services come with the services.
+//
+// Each member of an enumeration has an explicit value, which is never used again for
+// another meaning (3.10): a new member takes the next one.
+module kam
+
+import serialize
+
+/#
+How far a bus reaches: the argument of `open(scope)` and the result of `Bus.scope()`.
+@since 0.1
+#/
+export enum Scope {
+    /# The bus of the cluster the machine is part of. #/
+    CLUSTER = 1,
+    /# The bus of the user's session, held by the session's agent. #/
+    SESSION = 2,
+    /# The bus of the program alone, without an agent. #/
+    PROCESS = 3
+}
+
+/#
+Whether the handling of a call, or its effect, may have taken place.
+@since 0.1
+#/
+export enum Handled {
+    /# Nothing was handled. #/
+    NO = 1,
+    /# It is not known. #/
+    MAYBE = 2,
+    /# It was handled. #/
+    YES = 3
+}
+
+/#
+Why the cluster does not serve a call (`ServiceDegradedException.reason`).
+@since 0.1
+#/
+export enum DegradedReason {
+    /# Too many activations wait on the node. #/
+    ACTIVATION_WAIT = 1,
+    /# The node's queue is full. #/
+    NODE_QUEUE_FULL = 2,
+    /# A recovery is under way. #/
+    RECOVERY = 3,
+    /# The cluster is in survival mode. #/
+    SURVIVAL_MODE = 4,
+    /# The cluster is in panic mode. #/
+    PANIC_MODE = 5,
+    /# The storage does not answer. #/
+    STORAGE_UNAVAILABLE = 6,
+    /# The actor was stopped after repeated failures. #/
+    STOPPED_AFTER_FAILURES = 7,
+    /# A breaker is open: the method's, or the caller's. #/
+    METHOD_BREAKER = 8,
+    /# The breaker of a provider is open. #/
+    PROVIDER_BREAKER = 9,
+    /# The actor's upgrade failed: it is set aside. #/
+    UPGRADE_FAILED = 10,
+    /# The dataset was withdrawn. #/
+    DATASET_WITHDRAWN = 11,
+    /# The path was withdrawn. #/
+    PATH_WITHDRAWN = 12,
+    /# The memory of the calls the receiver handled is full. #/
+    CALLS_MEMORY_FULL = 13,
+    /# The node of the target drains and takes no new call. #/
+    DRAINING = 14,
+    /# The name or the actor refuses for overload, before any effect. #/
+    OVERLOADED = 15,
+    /# The instance key was not prepared, and its preparation refuses. #/
+    UNPREPARED = 16
+}
+
+/#
+Why an access is refused (`RefusedException.reason`).
+@since 0.1
+#/
+export enum RefusalReason {
+    /# A role is missing. #/
+    ROLE = 1,
+    /# A capability is missing. #/
+    CAPABILITY = 2,
+    /# The caller is set aside. #/
+    SET_ASIDE = 3,
+    /# The namespace is not the caller's. #/
+    NAMESPACE = 4,
+    /# The bus, or a policy, does not permit it. #/
+    NOT_PERMITTED = 5
+}
+
+/#
+Whose quota was reached (`QuotaExceededException.scope`).
+@since 0.1
+#/
+export enum QuotaScope {
+    /# The actor's. #/
+    ACTOR = 1,
+    /# The package's. #/
+    PACKAGE = 2,
+    /# The namespace's. #/
+    NAMESPACE = 3
+}
+
+/#
+The stage at which the start of a target failed (`StartFailedException.stage`).
+@since 0.1
+#/
+export enum StartStage {
+    /# The node. #/
+    NODE = 1,
+    /# The package. #/
+    PACKAGE = 2,
+    /# The activation of the actor. #/
+    ACTIVATION = 3
+}
+
+/#
+Why a call under an idempotency key is a conflict.
+@since 0.1
+#/
+export enum IdempotencyConflictReason {
+    /# The same key came with another request. #/
+    OTHER_REQUEST = 1,
+    /# The call of this key is still in progress. #/
+    IN_PROGRESS = 2
+}
+
+// ---- A call and an access ---------------------------------------------------------------
+
+/#
+The node does not answer, or the link fell. `handled` says whether the message may have left.
+@since 0.1
+#/
+export class UnreachableException extends ActorUnreachableException {
+    /# Whether the call may have been handled. #/
+    var handled : enum Handled
+
+    /#
+    @param message  What happened.
+    @param target   The actor called, by its URL; empty when unknown.
+    @param detail   What the mesh adds; empty for nothing.
+    @param handled  Whether the call may have been handled.
+    #/
+    fn init(message : string, target : string, detail : string, handled : enum Handled) {
+        super.init(message, target, detail)
+        self.handled = handled
+    }
+}
+
+/#
+An argument or a reply could not be read. `handled` says whether the call was handled.
+@since 0.1
+#/
+export class UnreadableValueException extends RemoteActorException {
+    /# The type in which reading stopped. #/
+    var type_name : string
+    /# Its field; empty for the value itself. #/
+    var field : string
+    /# Why the value could not be read. #/
+    var reason : enum serialize.UnreadableReason
+    /# Whether the call may have been handled. #/
+    var handled : enum Handled
+
+    /#
+    @param message    What happened.
+    @param target     The actor called, by its URL; empty when unknown.
+    @param detail     What the mesh adds; empty for nothing.
+    @param type_name  The type in which reading stopped.
+    @param field      Its field; empty for the value itself.
+    @param reason     Why the value could not be read.
+    @param handled    Whether the call may have been handled.
+    #/
+    fn init(message : string, target : string, detail : string, type_name : string, field : string, reason : enum serialize.UnreadableReason, handled : enum Handled) {
+        super.init(message, target, detail)
+        self.type_name = type_name
+        self.field = field
+        self.reason = reason
+        self.handled = handled
+    }
+}
+
+/#
+The reply is over the bound of a message: the call was handled. Declared `required`: the
+virtual machine raises it by its name.
+@since 0.1
+#/
+export required class ReplyTooLargeException extends MessageTooLargeException {
+    /#
+    @param message  What happened.
+    @param target   The actor called, by its URL; empty when unknown.
+    @param detail   What the mesh adds; empty for nothing.
+    @param size     The reply's size, in bytes.
+    @param limit    The bound it was over, in bytes.
+    #/
+    fn init(message : string, target : string, detail : string, size : int64, limit : int64) {
+        super.init(message, target, detail, size, limit)
+    }
+}
+
+/#
+The age of the call is past the receiver's window, which does not recognize it.
+@since 0.1
+#/
+export class CallExpiredException extends RemoteActorException {
+    /#
+    @param message  What happened.
+    @param target   The actor called, by its URL; empty when unknown.
+    @param detail   What the mesh adds; empty for nothing.
+    #/
+    fn init(message : string, target : string, detail : string) {
+        super.init(message, target, detail)
+    }
+}
+
+/#
+The call is not served, and was not handled: load shedding, a mode of the cluster, a breaker,
+a node that drains, a refusal for overload (`overloaded`). `retry_after_ms` is the advised
+delay before another try, a duration.
+@since 0.1
+#/
+export class ServiceDegradedException extends RemoteActorException {
+    /# Why the call is not served. #/
+    var reason : enum DegradedReason
+    /# The advised delay before another try, in milliseconds. #/
+    var retry_after_ms : int64
+
+    /#
+    @param message         What happened.
+    @param target          The actor called, by its URL; empty when unknown.
+    @param detail          What the mesh adds; empty for nothing.
+    @param reason          Why the call is not served.
+    @param retry_after_ms  The advised delay before another try, in milliseconds.
+    #/
+    fn init(message : string, target : string, detail : string, reason : enum DegradedReason, retry_after_ms : int64) {
+        super.init(message, target, detail)
+        self.reason = reason
+        self.retry_after_ms = retry_after_ms
+        note_refusal("{reason}")
+    }
+}
+
+/#
+No node can carry the target. `constraint` names what none satisfies.
+@since 0.1
+#/
+export class NoNodeException extends RemoteActorException {
+    /# The constraint no node satisfies. #/
+    var constraint : string
+
+    /#
+    @param message     What happened.
+    @param target      The actor called, by its URL; empty when unknown.
+    @param detail      What the mesh adds; empty for nothing.
+    @param constraint  The constraint no node satisfies.
+    #/
+    fn init(message : string, target : string, detail : string, constraint : string) {
+        super.init(message, target, detail)
+        self.constraint = constraint
+    }
+}
+
+/#
+The start of the target failed, at `stage`.
+@since 0.1
+#/
+export class StartFailedException extends RemoteActorException {
+    /# The stage at which the start failed. #/
+    var stage : enum StartStage
+
+    /#
+    @param message  What happened.
+    @param target   The actor called, by its URL; empty when unknown.
+    @param detail   What the mesh adds; empty for nothing.
+    @param stage    The stage at which the start failed.
+    #/
+    fn init(message : string, target : string, detail : string, stage : enum StartStage) {
+        super.init(message, target, detail)
+        self.stage = stage
+    }
+}
+
+/#
+The outbox of a durable actor is full: the call without a reply was not taken.
+@since 0.1
+#/
+export class OutboxFullException extends RemoteActorException {
+    /#
+    @param message  What happened.
+    @param target   The actor called, by its URL; empty when unknown.
+    @param detail   What the mesh adds; empty for nothing.
+    #/
+    fn init(message : string, target : string, detail : string) {
+        super.init(message, target, detail)
+    }
+}
+
+/#
+The checkpoint of the target failed on a value its capture refuses: the call may have been
+handled.
+@since 0.1
+#/
+export class CheckpointFailedException extends RemoteActorException {
+    /# The code of the refusal (`KAM-E502`). #/
+    var code : string
+    /# The type refused. #/
+    var type_name : string
+    /# The field refused. #/
+    var field : string
+
+    /#
+    @param message    What happened.
+    @param target     The actor called, by its URL; empty when unknown.
+    @param detail     What the mesh adds; empty for nothing.
+    @param code       The code of the refusal.
+    @param type_name  The type refused.
+    @param field      The field refused.
+    #/
+    fn init(message : string, target : string, detail : string, code : string, type_name : string, field : string) {
+        super.init(message, target, detail)
+        self.code = code
+        self.type_name = type_name
+        self.field = field
+    }
+}
+
+/#
+The access is refused: a role or a capability is missing, the caller is set aside, the bus
+or a policy does not permit it. `missing` names the role or the capability.
+@since 0.1
+#/
+export class RefusedException extends RemoteActorException {
+    /# Why the access is refused. #/
+    var reason : enum RefusalReason
+    /# The role or the capability that is missing; empty for another reason. #/
+    var missing : string
+
+    /#
+    @param message  What happened.
+    @param target   What was refused, by its URL; empty when unknown.
+    @param detail   What the mesh adds; empty for nothing.
+    @param reason   Why the access is refused.
+    @param missing  The role or the capability that is missing; empty for another reason.
+    #/
+    fn init(message : string, target : string, detail : string, reason : enum RefusalReason, missing : string) {
+        super.init(message, target, detail)
+        self.reason = reason
+        self.missing = missing
+        note_refusal("{reason}")
+    }
+}
+
+/#
+A quota or a rate of the actor, of the package or of the namespace is reached.
+@since 0.1
+#/
+export class QuotaExceededException extends RemoteActorException {
+    /# The quota reached. #/
+    var quota : string
+    /# Whose quota it is. #/
+    var scope : enum QuotaScope
+    /# Its owner: the actor, the package or the namespace. #/
+    var owner : string
+    /# The advised delay before another try, in milliseconds; 0 when waiting does not help. #/
+    var retry_after_ms : int64
+
+    /#
+    @param message         What happened.
+    @param target          The actor called, by its URL; empty when unknown.
+    @param detail          What the mesh adds; empty for nothing.
+    @param quota           The quota reached.
+    @param scope           Whose quota it is.
+    @param owner           Its owner.
+    @param retry_after_ms  The advised delay before another try, in milliseconds.
+    #/
+    fn init(message : string, target : string, detail : string, quota : string, scope : enum QuotaScope, owner : string, retry_after_ms : int64) {
+        super.init(message, target, detail)
+        self.quota = quota
+        self.scope = scope
+        self.owner = owner
+        self.retry_after_ms = retry_after_ms
+    }
+}
+
+// ---- The names and the bus --------------------------------------------------------------
+
+/#
+The identity is already taken.
+@since 0.1
+#/
+export class IdentityTakenException extends RemoteActorException {
+    /#
+    @param message  What happened.
+    @param target   The identity, by its URL.
+    @param detail   What the mesh adds; empty for nothing.
+    #/
+    fn init(message : string, target : string, detail : string) {
+        super.init(message, target, detail)
+    }
+}
+
+/#
+The actor is already connected to this bus.
+@since 0.1
+#/
+export class AlreadyConnectedException extends RemoteActorException {
+    /#
+    @param message  What happened.
+    @param target   The identity the actor has on the bus, by its URL.
+    @param detail   What the mesh adds; empty for nothing.
+    #/
+    fn init(message : string, target : string, detail : string) {
+        super.init(message, target, detail)
+    }
+}
+
+/#
+The name of the URL is not the one the manifest declares for the actor's class.
+@since 0.1
+#/
+export class NameMismatchException extends RemoteActorException {
+    /# The name the manifest declares for the class; empty when it declares none. #/
+    var declared : string
+
+    /#
+    @param message   What happened.
+    @param target    The identity asked for, by its URL.
+    @param detail    What the mesh adds; empty for nothing.
+    @param declared  The name the manifest declares for the class; empty for none.
+    #/
+    fn init(message : string, target : string, detail : string, declared : string) {
+        super.init(message, target, detail)
+        self.declared = declared
+    }
+}
+
+/#
+The actor or the class does not implement the contract asked for.
+@since 0.1
+#/
+export class ContractNotImplementedException extends RemoteActorException {
+    /# The contract asked for. #/
+    var contract : string
+
+    /#
+    @param message   What happened.
+    @param target    The identity, by its URL.
+    @param detail    What the mesh adds; empty for nothing.
+    @param contract  The contract asked for.
+    #/
+    fn init(message : string, target : string, detail : string, contract : string) {
+        super.init(message, target, detail)
+        self.contract = contract
+    }
+}
+
+/#
+The name is that of an anchored actor: the bus creates nomads only.
+@since 0.1
+#/
+export class NotMobileException extends RemoteActorException {
+    /#
+    @param message  What happened.
+    @param target   The identity, by its URL.
+    @param detail   What the mesh adds; empty for nothing.
+    #/
+    fn init(message : string, target : string, detail : string) {
+        super.init(message, target, detail)
+    }
+}
+
+/#
+No package the bus knows declares this name, or it is not exported to the caller.
+@since 0.1
+#/
+export class UnknownNameException extends RemoteActorException {
+    /#
+    @param message  What happened.
+    @param target   The identity, by its URL.
+    @param detail   What the mesh adds; empty for nothing.
+    #/
+    fn init(message : string, target : string, detail : string) {
+        super.init(message, target, detail)
+    }
+}
+
+/#
+The name is known, not this key; or nobody holds this single name.
+@since 0.1
+#/
+export class UnknownIdentityException extends RemoteActorException {
+    /#
+    @param message  What happened.
+    @param target   The identity, by its URL.
+    @param detail   What the mesh adds; empty for nothing.
+    #/
+    fn init(message : string, target : string, detail : string) {
+        super.init(message, target, detail)
+    }
+}
+
+/#
+The verb does not apply to the kind of this name. `kind` is the kind (`"single"`, `"group"`,
+`"on-demand"`, `"private"`, `"actor-pool"`), `verb` the verb to use instead, empty when none
+gives what was asked.
+@since 0.1
+#/
+export class WrongKindException extends RemoteActorException {
+    /# The kind of the name. #/
+    var kind : string
+    /# The verb to use instead; empty when none applies. #/
+    var verb : string
+
+    /#
+    @param message  What happened.
+    @param target   The identity, by its URL.
+    @param detail   What the mesh adds; empty for nothing.
+    @param kind     The kind of the name.
+    @param verb     The verb to use instead; empty when none applies.
+    #/
+    fn init(message : string, target : string, detail : string, kind : string, verb : string) {
+        super.init(message, target, detail)
+        self.kind = kind
+        self.verb = verb
+    }
+}
+
+/#
+The absolute URL or the reference is of another bus: it names both.
+@since 0.1
+#/
+export class OtherBusException extends RemoteActorException {
+    /# The bus that was given the URL or the reference. #/
+    var bus : string
+    /# The bus the URL or the reference names. #/
+    var other_bus : string
+
+    /#
+    @param message    What happened.
+    @param target     The URL.
+    @param detail     What the mesh adds; empty for nothing.
+    @param bus        The bus that was given the URL or the reference.
+    @param other_bus  The bus the URL or the reference names.
+    #/
+    fn init(message : string, target : string, detail : string, bus : string, other_bus : string) {
+        super.init(message, target, detail)
+        self.bus = bus
+        self.other_bus = other_bus
+    }
+}
+
+/#
+The reference is that of a private actor: it never becomes a string.
+@since 0.1
+#/
+export class PrivateIdentityException extends RemoteActorException {
+    /#
+    @param message  What happened.
+    @param target   Empty: the identity is not said.
+    @param detail   What the mesh adds; empty for nothing.
+    #/
+    fn init(message : string, target : string, detail : string) {
+        super.init(message, target, detail)
+    }
+}
+
+/#
+The URL is ill-formed. `reason` says which rule of the grammar it breaks.
+@since 0.1
+#/
+export class InvalidUrlException extends RemoteActorException {
+    /# The rule of the grammar the URL breaks. #/
+    var reason : string
+
+    /#
+    @param message  What happened.
+    @param target   The URL, as it was given.
+    @param detail   What the mesh adds; empty for nothing.
+    @param reason   The rule of the grammar the URL breaks.
+    #/
+    fn init(message : string, target : string, detail : string, reason : string) {
+        super.init(message, target, detail)
+        self.reason = reason
+    }
+}
+
+/#
+The value given for the next page is not one a page gave.
+@since 0.1
+#/
+export class InvalidCursorException extends RemoteActorException {
+    /#
+    @param message  What happened.
+    @param target   The URL the pages are of.
+    @param detail   What the mesh adds; empty for nothing.
+    #/
+    fn init(message : string, target : string, detail : string) {
+        super.init(message, target, detail)
+    }
+}
+
+/#
+No bus can be joined: no agent is reachable nor can be started, or the machine is of several
+clusters, which `clusters` then names. There is never a silent fallback to another bus.
+@since 0.1
+#/
+export class BusUnavailableException extends RemoteActorException {
+    /# The clusters the machine is part of, when it is of several; empty otherwise. #/
+    var clusters : array<string>
+
+    /#
+    @param message   What happened.
+    @param target    The bus asked for; empty when unknown.
+    @param detail    What the mesh adds; empty for nothing.
+    #/
+    fn init(message : string, target : string, detail : string) {
+        super.init(message, target, detail)
+        self.clusters = []
+    }
+}
+
+/#
+The machine knows no context of this name.
+@since 0.1
+#/
+export class UnknownContextException extends RemoteActorException {
+    /# The context asked for. #/
+    var context : string
+
+    /#
+    @param message  What happened.
+    @param target   Empty.
+    @param detail   What the mesh adds; empty for nothing.
+    @param context  The context asked for.
+    #/
+    fn init(message : string, target : string, detail : string, context : string) {
+        super.init(message, target, detail)
+        self.context = context
+    }
+}
+
+/#
+A copy of a call that came through an entry under an idempotency key: nothing is handled.
+@since 0.1
+#/
+export class IdempotencyConflictException extends RemoteActorException {
+    /# Why the call is a conflict. #/
+    var reason : enum IdempotencyConflictReason
+
+    /#
+    @param message  What happened.
+    @param target   The actor called, by its URL; empty when unknown.
+    @param detail   What the mesh adds; empty for nothing.
+    @param reason   Why the call is a conflict.
+    #/
+    fn init(message : string, target : string, detail : string, reason : enum IdempotencyConflictReason) {
+        super.init(message, target, detail)
+        self.reason = reason
+    }
+}
+
+/#
+The subscriber requires `at-least-once` of a signal whose emitter is not durable.
+@since 0.1
+#/
+export class GuaranteeUnavailableException extends RemoteActorException {
+    /# The signal. #/
+    var signal_name : string
+
+    /#
+    @param message      What happened.
+    @param target       The emitter, by its URL; empty when unknown.
+    @param detail       What the mesh adds; empty for nothing.
+    @param signal_name  The signal.
+    #/
+    fn init(message : string, target : string, detail : string, signal_name : string) {
+        super.init(message, target, detail)
+        self.signal_name = signal_name
+    }
+}

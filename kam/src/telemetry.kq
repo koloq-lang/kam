@@ -1,0 +1,313 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// The measures of the runtime at tier 0 (specification, 13.2, r. 29 to 36): the series of
+// r. 31, kept by Koloq's module `metrics`, and the health of `metrics.health`. A `BusActor`
+// counts each message it handles in its hooks (r. 4): nothing is asked of the code, no line is
+// written. What a series of this version cannot tell yet is said where it is declared.
+//
+// The runtime's labels (r. 30): `namespace`, `package`, `version`, `node` on the series of a
+// published name; `node` alone on those of the node. Never the key of an actor (r. 20).
+module kam
+
+import metrics
+import metrics.health as health
+import net.http
+
+/# The labels the runtime puts on the series of a published name (13.2, r. 30). #/
+val RUNTIME_LABELS : array<string> = ["namespace", "package", "version", "node"]
+
+/# The labels of a series of a published name, before its own. #/
+fn runtime_labels(name : string) -> array<string> {
+    var package : string = ""
+    var version : string = ""
+    val declared : frozen array<struct Declaration> = declarations()
+    val rank : int32 = declaration_of_name(declared, name)
+    if rank >= 0 {
+        package = declared[rank].package
+        version = declared[rank].version
+    }
+    return [DEFAULT_SPACE, package, version, runtime_node_label()]
+}
+
+fn with_runtime(own : array<string>) -> array<string> {
+    var all : array<string> = RUNTIME_LABELS[:]
+    for var one in own {
+        all.append(one)
+    }
+    return all
+}
+
+fn messages_total() -> struct metrics.Counter {
+    return metrics.counter_with("kam_messages_total", "Messages handled, by published name, interface, message and outcome.", with_runtime(["name", "interface", "message", "outcome"]))
+}
+
+fn message_duration() -> struct metrics.Histogram {
+    return metrics.histogram_with("kam_message_duration_seconds", "Seconds a message took to be handled.", metrics.DEFAULT_BUCKETS[:], with_runtime(["name", "interface", "message"]))
+}
+
+fn rejections_total() -> struct metrics.Counter {
+    return metrics.counter_with("kam_rejections_total", "Messages refused before they were handled, by reason.", with_runtime(["name", "reason"]))
+}
+
+fn restarts_total() -> struct metrics.Counter {
+    return metrics.counter_with("kam_restarts_total", "Actors restarted by their supervision.", with_runtime(["name"]))
+}
+
+fn actors_active() -> struct metrics.Gauge {
+    return metrics.gauge_with("kam_actors_active", "Actors connected under the name on the node.", with_runtime(["name"]))
+}
+
+/#
+Declares every family of 13.2, r. 31, so that the collection point always shows them, even
+those this version has no series for yet:
+
+- `kam_calls_total`, `kam_call_duration_seconds`, `kam_call_retries_total`: a call through a
+  reference of the bus of a process is a call of Koloq, which the runtime does not see from
+  the caller's side; they come with the reference of the mesh (A.13 § 2);
+- `kam_watchdog_stops_total`: the watchdog of 5.4 comes with the host of a node;
+- `kam_actor_pool`, `kam_actor_pool_queue`: the bus of a process makes no actor pool;
+- `kam_node_draining`: the drain is of tier 1 (5.9): it stays at 0.
+#/
+fn declare_runtime_metrics() {
+    _ = messages_total()
+    _ = message_duration()
+    _ = rejections_total()
+    _ = metrics.counter_with("kam_calls_total", "Calls made, on the caller's side, by target and outcome.", with_runtime(["target", "outcome"]))
+    _ = metrics.histogram_with("kam_call_duration_seconds", "Seconds a call took, on the caller's side.", metrics.DEFAULT_BUCKETS[:], with_runtime(["target", "outcome"]))
+    _ = metrics.counter_with("kam_call_retries_total", "Calls sent again, by target and reason.", with_runtime(["target", "reason"]))
+    _ = actors_active()
+    _ = restarts_total()
+    _ = metrics.counter_with("kam_watchdog_stops_total", "Messages stopped by the watchdog.", with_runtime(["name"]))
+    _ = metrics.gauge_with("kam_actor_pool", "The copies of an actor pool on the node, busy or idle.", with_runtime(["name", "state"]))
+    _ = metrics.gauge_with("kam_actor_pool_queue", "The calls waiting in the queue of an actor pool.", with_runtime(["name"]))
+    _ = metrics.gauge_with("kam_node_ready", "1 when the node is ready to serve (5.8, r. 10).", ["node"])
+    _ = metrics.gauge_with("kam_node_draining", "1 while the node drains.", ["node"])
+    _ = metrics.gauge_with("kam_test_hooks", "1 when the test hooks of the node are active (19.4, r. 4 bis).", ["node"])
+    _ = metrics.counter_with("kam_metrics_dropped_total", "Series the store of the measures could not hold.", ["node"])
+    metrics.register_vm()
+}
+
+/# Counts a series the store refused (13.2, r. 36): a measure never stops a message. #/
+fn count_dropped() {
+    try {
+        metrics.counter_with("kam_metrics_dropped_total", "Series the store of the measures could not hold.", ["node"]).labels([runtime_node_label()]).inc()
+    } catch (e : metrics.MetricsException) {
+        // The store is full even for this one: nothing more to do.
+    }
+}
+
+/# The reason the message under way was refused with, as its exception was made in this heap. #/
+var refusal_reason : string = ""
+
+/# For the exceptions of a refusal: notes the reason of the one made last in this heap. #/
+fn note_refusal(reason : string) {
+    refusal_reason = reason
+}
+
+/# The class of an exception, without its module, from what it writes of itself. #/
+fn exception_class(written : string) -> string {
+    var head : string = written
+    val colon : int32 = written.find(":")
+    if colon >= 0 {
+        head = written.substring(0, colon)
+    }
+    val parts : array<string> = head.split(".")
+    return parts[parts.len() - 1]
+}
+
+/# The outcome of a message (13.2, r. 31) from the class of what it raised; `""` for none. #/
+fn outcome_of(failure : string) -> string {
+    if failure == "" {
+        return "exception"
+    }
+    if failure == "RefusedException" {
+        return "refused"
+    }
+    if failure == "ServiceDegradedException" {
+        return "degraded"
+    }
+    if failure == "CallExpiredException" or failure == "ActorTimeoutException" {
+        return "timeout"
+    }
+    return "exception"
+}
+
+/# The published name of an identity of the bus of the process; empty for none. #/
+fn published_name(identity : string) -> string {
+    if not identity.starts_with("kam://") {
+        return ""
+    }
+    try {
+        return parse_url(identity).name
+    } catch (e : InvalidUrlException) {
+        return ""
+    }
+}
+
+/#
+Counts a message an actor of identity `identity` handled (13.2, r. 31): `method` as the
+virtual machine names it (`Class@message`), its seconds, whether it raised, and the class of
+what it raised. A refusal counts in `kam_rejections_total` too; an error or a timeout writes
+an entry of the journal (13.1, r. 5). Never raises.
+#/
+fn measure_message(identity : string, method : string, seconds : float64, ok : bool, failure : string, written : string, message_id : string) {
+    val name : string = published_name(identity)
+    if name == "" {
+        return
+    }
+    var iface : string = method
+    var message : string = ""
+    val at : int32 = method.find("@")
+    if at >= 0 {
+        iface = method.substring(0, at)
+        message = method.substring(at + 1, method.len())
+    }
+    var outcome : string = "ok"
+    if not ok {
+        outcome = outcome_of(failure)
+    }
+    val labels : array<string> = runtime_labels(name)
+    try {
+        declare_runtime_metrics()
+        var own : array<string> = labels[:]
+        own.append(name)
+        own.append(iface)
+        own.append(message)
+        message_duration().labels(own).observe(seconds)
+        own.append(outcome)
+        messages_total().labels(own).inc()
+        if outcome == "refused" or outcome == "degraded" {
+            var why : array<string> = labels[:]
+            why.append(name)
+            why.append(refusal_reason)
+            rejections_total().labels(why).inc()
+        }
+    } catch (e : metrics.MetricsException) {
+        count_dropped()
+    }
+    if outcome == "exception" or outcome == "timeout" {
+        var fields : array<struct JournalField> = []
+        var f1 : struct JournalField = { key: "method", value: method }
+        var f2 : struct JournalField = { key: "outcome", value: outcome }
+        var f3 : struct JournalField = { key: "exception", value: failure }
+        fields.append(f1)
+        fields.append(f2)
+        fields.append(f3)
+        journal_system("error", "the handling of {method} raised {written}", fields, identity, "", message_id)
+    }
+}
+
+/# Counts the restart of the actor of identity `identity` (13.2, r. 31; 13.1, r. 5). #/
+fn measure_restart(identity : string, reason : string) {
+    val name : string = published_name(identity)
+    if name == "" {
+        return
+    }
+    try {
+        declare_runtime_metrics()
+        var own : array<string> = runtime_labels(name)
+        own.append(name)
+        restarts_total().labels(own).inc()
+    } catch (e : metrics.MetricsException) {
+        count_dropped()
+    }
+    var fields : array<struct JournalField> = []
+    var f1 : struct JournalField = { key: "reason", value: reason }
+    fields.append(f1)
+    journal_system("warn", "the actor was restarted by its supervision", fields, identity, "", "")
+}
+
+/#
+Whether the node is ready (13.2, r. 34): its services of start are (the bus of a process has
+none), and every component of `metrics.health` is.
+#/
+fn node_ready() -> bool {
+    return health.is_ready()
+}
+
+/#
+Sets the gauges that are read, not counted: the node's state, the actors connected under
+each name, the test hooks.
+#/
+fn refresh_gauges() {
+    try {
+        declare_runtime_metrics()
+        val node : string = runtime_node_label()
+        metrics.gauge_with("kam_node_ready", "1 when the node is ready to serve (5.8, r. 10).", ["node"]).labels([node]).set(node_ready() ? 1.0 : 0.0)
+        metrics.gauge_with("kam_node_draining", "1 while the node drains.", ["node"]).labels([node]).set(0.0)
+        metrics.gauge_with("kam_test_hooks", "1 when the test hooks of the node are active (19.4, r. 4 bis).", ["node"]).labels([node]).set(runtime_test_hooks() ? 1.0 : 0.0)
+        var counts : map<string, int64> = {}
+        for var one in declarations() {
+            counts[one.name] = 0
+        }
+        val prefix : string = "kam://{PROCESS_BUS}/{DEFAULT_SPACE}/"
+        for val (rest, actor) in directory_under(prefix) {
+            val name : string = published_name(prefix + rest)
+            if name in counts {
+                counts[name] = counts[name] + 1
+            }
+        }
+        for val (name, n) in counts {
+            var own : array<string> = runtime_labels(name)
+            own.append(name)
+            actors_active().labels(own).set(cast<float64>(n))
+        }
+    } catch (e : metrics.MetricsException) {
+        count_dropped()
+    }
+}
+
+/#
+The measures of this node in the text format of Prometheus 0.0.4 (13.2, r. 29): the series of
+the runtime (r. 31), those the program made with `metrics` (r. 33), and the `koloq_vm_*`.
+The collection point answers `/metrics` with it, as `metrics.CONTENT_TYPE`.
+@returns  The text, each line ending with a line break.
+@since 0.1
+#/
+export fn telemetry_text() -> string {
+    refresh_gauges()
+    return metrics.text()
+}
+
+fn answer(status : int32, content_type : string, body : string) -> net.http.Response {
+    var resp : net.http.Response = net.http.Response(status)
+    resp.headers().set("Content-Type", content_type)
+    resp.headers().set("Cache-Control", "no-store")
+    resp.set_body(body.bytes())
+    return resp
+}
+
+fn serve_metrics(req : net.http.Request) -> net.http.Response {
+    return answer(200, metrics.CONTENT_TYPE, telemetry_text())
+}
+
+fn serve_livez(req : net.http.Request) -> net.http.Response {
+    if health.is_live() {
+        return answer(200, "text/plain; charset=utf-8", "ok\n")
+    }
+    return answer(503, "text/plain; charset=utf-8", "not live\n")
+}
+
+fn serve_readyz(req : net.http.Request) -> net.http.Response {
+    val report : string = health.report()
+    if node_ready() {
+        return answer(200, "text/plain; charset=utf-8", "ready\n" + report)
+    }
+    return answer(503, "text/plain; charset=utf-8", report)
+}
+
+/#
+Adds the routes of the collection point (13.2, r. 35) to `server`, before its `listen`:
+`GET /metrics` (`telemetry_text`), `GET /livez` (alive while nothing said
+`metrics.health.set_live(false)`), `GET /readyz` (ready when every component of
+`metrics.health` is, 13.2, r. 34). Each answer says `Cache-Control: no-store`. The agent of a
+session serves them on the local interface; a program alone may serve its own.
+@param server  The server.
+@since 0.1
+#/
+export fn mount_telemetry(var server : net.http.Server) {
+    server.route(net.http.Method.GET, "/metrics", serve_metrics)
+    server.route(net.http.Method.GET, "/livez", serve_livez)
+    server.route(net.http.Method.GET, "/readyz", serve_readyz)
+}

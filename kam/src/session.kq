@@ -1,0 +1,559 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//
+// A program on the bus of a session (specification, 16.2, r. 1, 5, 9 to 11): what it says to
+// the agent of the session, which holds the directory of the bus `local`, and the one actor
+// of the program that holds its links -- to the agent, and to the programs whose actors it
+// reaches. The messages go from one program to the other on their own link; the agent only
+// answers the searches (16.2, r. 5).
+module kam
+
+import fs
+import io
+import io.file
+import lang.actor
+import net.link
+import net.socket
+import os
+import path
+import process
+import sys
+import time
+
+/#
+The identity of the directory an agent of a session holds, and its epoch. Its key is the
+incarnation of the agent, which the agent writes in its process file: an agent that starts
+again is another actor, and a reference to the directory of the one before never reaches it.
+#/
+const AGENT_DIRECTORY : string = "kam://local/system/kam.directory"
+const AGENT_DIRECTORY_EPOCH : uint64 = 1
+/# The name `lang.actor` knows the session of the program by. #/
+const SESSION_ACTOR : string = "kam:session"
+/# How long a program waits for the agent it started, in milliseconds. #/
+const AGENT_START_WAIT_MS : int64 = 15000
+/# How often a program that holds names looks for an agent that went away, in milliseconds. #/
+const REJOIN_EVERY_MS : int64 = 250
+
+/# What the directory answers. #/
+const DIR_OK : int32 = 0
+const DIR_UNKNOWN_NAME : int32 = 1
+const DIR_UNKNOWN_IDENTITY : int32 = 2
+const DIR_TAKEN : int32 = 3
+const DIR_NOT_JOINED : int32 = 4
+const DIR_UNDECLARED : int32 = 5
+const DIR_NODE_TAKEN : int32 = 6
+/# Not an answer of the directory: the program that holds the identity cannot be reached. #/
+const DIR_UNREACHABLE : int32 = 7
+
+/# A published name, as a program tells the agent its manifests declare it (3.3, r. 1, 3). #/
+struct NameDecl {
+    name : string,
+    kind : string,
+    package : string,
+    nomad : bool
+}
+
+/# What the directory answers to a publication: the epoch of the identity; the node that holds it when it is taken. #/
+struct Grant {
+    status : int32,
+    epoch : uint64,
+    holder : string
+}
+
+/# What the directory answers to a search: the program that holds the identity, its socket, the epoch. #/
+struct Found {
+    status : int32,
+    node : string,
+    socket : string,
+    epoch : uint64
+}
+
+/# What the directory says of a name; `known` is false when no program of the session declares it. #/
+struct Known {
+    known : bool,
+    name : string,
+    kind : string,
+    package : string,
+    nomad : bool
+}
+
+/#
+The directory of the bus of a session, as the agent serves it to the programs (3.3; 16.2,
+r. 4). A program names itself by its node: on a local socket every peer is the user of the
+session (16.2, r. 7, 8).
+#/
+actor interface AgentDirectory {
+    /# A program makes itself known: its node, the nonce of its link, its socket, the names its manifests declare. #/
+    fn join(node : string, nonce : string, socket : string, pid : int64, names : array<struct NameDecl>) -> int32
+    /# Publishes an identity under a declared name, at the epoch the program bound it at. #/
+    fn publish(node : string, url : string, name : string, epoch : uint64) -> struct Grant
+    /# Withdraws an identity the program holds. #/
+    fn withdraw(node : string, url : string) -> bool
+    /# Who holds an identity. #/
+    fn find(url : string, name : string) -> struct Found
+    /# The identities held under a prefix, each by what follows the prefix. #/
+    fn keys(prefix : string) -> array<string>
+    /# What the directory says of a name. #/
+    fn describe(name : string) -> struct Known
+}
+
+/# A way to an actor of another program: the link to its program, and the epoch of its identity. #/
+struct Reach {
+    status : int32,
+    link : net.link.Link,
+    epoch : uint64,
+    detail : string
+}
+
+/# An identity this program holds on the bus of the session. #/
+struct Holding {
+    url : string,
+    name : string,
+    epoch : uint64
+}
+
+/# The identity of the directory of the agent of this incarnation. #/
+fn agent_directory_url(incarnation : string) -> string {
+    return "{AGENT_DIRECTORY}/{incarnation}"
+}
+
+/# The incarnation of the agent that runs in the directory, as its process file says it; empty without one. #/
+fn agent_incarnation(dir : string) -> string {
+    try {
+        val lines : array<string> = io.file.read_file("{dir}/{AGENT_PID_FILE}").split("\n")
+        if lines.len() >= 2 {
+            return lines[1].trim()
+        }
+    } catch (e : io.IOException) {
+    }
+    return ""
+}
+
+/# The command that starts the agent of a session, in the directory `dir`. #/
+fn agent_command(dir : string) -> process.Command {
+    // KAM_AGENT names the agent: its program (a .kqx, run as the node `kamagent`), or a
+    // command that runs it so. Without it, the agent built beside this program, else the
+    // command `kamagent` of the PATH.
+    var agent_program : string = os.get_env_or("KAM_AGENT", "")
+    if agent_program == "" {
+        val beside : string = path.Path.create(os.args()[0]).parent().join("kamagent.kqx").to_string()
+        if fs.is_file(beside) {
+            agent_program = beside
+        } else {
+            agent_program = "kamagent"
+        }
+    }
+    var cmd : process.Command = process.Command.create(agent_program)
+    if agent_program.ends_with(".kqx") {
+        cmd = process.Command.create("kqvm")
+        _ = cmd.arg("--host")
+        _ = cmd.arg("--node")
+        _ = cmd.arg(AGENT_NODE)
+        _ = cmd.arg(agent_program)
+    }
+    _ = cmd.arg("--session")
+    _ = cmd.arg("--dir")
+    _ = cmd.arg(dir)
+    _ = cmd.stdin(process.Stdio.NULL)
+    _ = cmd.stdout(process.Stdio.NULL)
+    _ = cmd.stderr(process.Stdio.NULL)
+    return cmd
+}
+
+/# Whether an agent runs in the directory: it holds its lock for as long as it does. #/
+fn agent_runs(dir : string) -> bool {
+    var held : fs.FileLock = fs.try_lock("{dir}/{AGENT_RUN_LOCK}")
+    val free : bool = held.is_held()
+    held.unlock()
+    return not free
+}
+
+/# One try at a link to the agent; `why` receives the reason when there is none. #/
+fn agent_dial_once(path : string, own : struct NodeSelf, var why : array<string>) -> struct Dialed {
+    var none : net.link.Link
+    var dialed : struct Dialed = { link: none, nonce: "" }
+    if not fs.exists(path) {
+        why.append("no agent serves the session")
+        return dialed
+    }
+    try {
+        dialed = dial(path, AGENT_NODE, own)
+    } catch (e : net.socket.SocketException) {
+        why.append(e.message)
+    } catch (e : net.link.LinkException) {
+        why.append(e.message)
+    } catch (e : fs.FsException) {
+        why.append(e.message)
+    }
+    return dialed
+}
+
+/#
+A link to the agent of the session. With `start`, the agent is started when none answers
+(16.2, r. 1): the programs that find none take a lock in turn, the first starts the agent and
+waits until it listens, the others find it.
+@throws BusUnavailableException  No agent answers, and none could be started.
+#/
+fn agent_dial(dir : string, own : struct NodeSelf, start : bool) -> struct Dialed {
+    val path : string = "{dir}/{AGENT_SOCKET}"
+    var why : array<string> = []
+    var dialed : struct Dialed = agent_dial_once(path, own, why)
+    if dialed.link != nil {
+        return dialed
+    }
+    if not start {
+        throw session_fault("the agent of the session does not answer: {why[0]}", dir)
+    }
+    var first : fs.FileLock = fs.lock("{dir}/{AGENT_START_LOCK}")
+    var fault : string = ""
+    try {
+        dialed = agent_dial_once(path, own, why)
+        if dialed.link == nil and not agent_runs(dir) {
+            // What an agent that ended without notice left.
+            if fs.exists(path) {
+                fs.remove(path)
+            }
+            var started : process.Child = agent_command(dir).start()
+            _ = started.pid()
+        }
+        val limit : time.Deadline = time.Deadline.after(time.Duration.from_millis(AGENT_START_WAIT_MS))
+        while dialed.link == nil and not limit.expired() {
+            time.sleep(time.Duration.from_millis(20))
+            dialed = agent_dial_once(path, own, why)
+        }
+    } catch (e : process.ProcessException) {
+        fault = "the agent of the session cannot be started: {e.message}"
+    } catch (e : fs.FsException) {
+        fault = "the agent of the session cannot be started: {e.message}"
+    }
+    first.unlock()
+    if dialed.link == nil {
+        if fault == "" {
+            fault = "the agent of the session was started and does not answer: {why[why.len() - 1]}"
+        }
+        throw session_fault(fault, dir)
+    }
+    return dialed
+}
+
+fn agent_lost(dir : string, e : ActorException) -> BusUnavailableException {
+    return session_fault("the agent of the session does not answer: {e.message}", dir)
+}
+
+/# The published names of the program, as the agent is told of them. #/
+fn declared_names() -> array<struct NameDecl> {
+    var names : array<struct NameDecl> = []
+    for var one in declarations() {
+        var decl : struct NameDecl = { name: one.name, kind: one.kind, package: one.package, nomad: one.nomad }
+        names.append(decl)
+    }
+    return names
+}
+
+/#
+The session of a program: its place on the bus `local`. One actor of the program holds the
+link to the agent, the identities the program published, and the links to the programs it
+reaches or that reach it.
+#/
+actor class Session extends Actor implements LinkHub {
+    private var own : struct NodeSelf = { node: "", user: "" }
+    private var dir : string = ""
+    private var socket_path : string = ""
+    private var joined : bool = false
+    private var listening : bool = false
+    private var agent : net.link.Link
+    private var agent_nonce : string = ""
+    private var directory : AgentDirectory
+    private var held : map<string, struct Holding> = {}
+    private var links : map<string, net.link.Link> = {}
+    private var nonces : map<string, string> = {}
+
+    /#
+    Joins the bus of the session: the program makes itself known to the agent, which is
+    started when none runs. Nothing when the program has joined already.
+    @throws BusUnavailableException  The program is no node, or no agent can be joined.
+    #/
+    fn join() var {
+        if self.joined {
+            return
+        }
+        if self.own.node == "" {
+            val own : struct NodeSelf = runtime_node()
+            if own.node == "" {
+                throw session_fault("the program is not a node: the bus of a session is joined by a program started as one, kqvm --host --node NAME", "")
+            }
+            val fault : string = node_fault(own.node)
+            if fault != "" or own.node == AGENT_NODE {
+                throw session_fault("the node '{own.node}' cannot join the bus of a session: its name is the agent's, or has a space", "")
+            }
+            val dir : string = session_dir_ready()
+            self.dir = dir
+            self.own = own
+            self.socket_path = "{dir}/kam-{sys.process_id()}.sock"
+        }
+        self.attach(true)
+    }
+
+    /# The node this program is; empty before it joined. #/
+    fn node() -> string {
+        return self.own.node
+    }
+
+    /# The link to the agent, the program made known, and what it holds published again (16.2, r. 11). #/
+    private fn attach(start : bool) var {
+        val dialed : struct Dialed = agent_dial(self.dir, self.own, start)
+        val directory : AgentDirectory = net.link.remote<AgentDirectory>(dialed.link, agent_directory_url(agent_incarnation(self.dir)), AGENT_DIRECTORY_EPOCH)
+        var names : array<struct NameDecl> = declared_names()
+        var status : int32 = DIR_OK
+        try {
+            status = await directory.join(self.own.node, dialed.nonce, self.socket_path, sys.process_id(), mov names)
+        } catch (e : ActorException) {
+            await dialed.link.close()
+            throw session_fault("the agent of the session does not answer: {e.message}", self.dir)
+        }
+        if status != DIR_OK {
+            await dialed.link.close()
+            throw session_fault("another program of the session is the node '{self.own.node}': a node name is one program's", self.dir)
+        }
+        self.agent = dialed.link
+        self.agent_nonce = dialed.nonce
+        self.directory = directory
+        self.joined = true
+        val watch : LinkWatch = spawn<LinkWatch>()
+        await watch.watch(dialed.link, self(), AGENT_NODE, dialed.nonce)
+        for var url in self.held.keys() {
+            val holding : struct Holding = self.held[url]
+            var granted : bool = false
+            try {
+                val grant : struct Grant = await directory.publish(self.own.node, holding.url, holding.name, holding.epoch)
+                granted = grant.status == DIR_OK and grant.epoch == holding.epoch
+            } catch (e : ActorException) {
+                return
+            }
+            if not granted {
+                // Another program took the identity while the agent was away: this one lost it.
+                net.link.unbind(holding.url)
+                _ = lang.actor.unregister(holding.url)
+                _ = self.held.remove(url)
+            }
+        }
+    }
+
+    /# The directory of the agent, joined again when it went away. #/
+    private fn need_agent() var {
+        if self.own.node == "" {
+            throw session_fault("the program has not joined the bus of the session", "")
+        }
+        if self.joined {
+            // The loss of the link may not have been told yet.
+            val open : bool = await self.agent.is_open()
+            if not open {
+                self.joined = false
+            }
+        }
+        if not self.joined {
+            self.attach(true)
+        }
+    }
+
+    /#
+    Publishes the identity `url` for an actor of the program: binds it for the other
+    programs, and writes it in the directory.
+    @throws IdentityTakenException   Another program holds the identity.
+    @throws BusUnavailableException  The agent does not answer.
+    #/
+    fn publish(actor : Actor, url : string, name : string) var {
+        self.need_agent()
+        if not self.listening {
+            self.listen()
+        }
+        var epoch : uint64 = cast<uint64>(time.now().since_epoch().as_millis())
+        try {
+            net.link.bind(actor, url, epoch, epoch)
+        } catch (e : net.link.LinkException) {
+            throw IdentityTakenException("the identity '{url}' cannot be bound: {e.message}", url, "")
+        }
+        var grant : struct Grant = { status: DIR_OK, epoch: epoch, holder: "" }
+        try {
+            grant = await self.directory.publish(self.own.node, url, name, epoch)
+        } catch (e : ActorException) {
+            net.link.unbind(url)
+            throw agent_lost(self.dir, e)
+        }
+        if grant.status != DIR_OK {
+            net.link.unbind(url)
+            if grant.status == DIR_TAKEN {
+                throw IdentityTakenException("another program of the session holds the identity '{url}'", url, "the node '{grant.holder}'")
+            }
+            throw session_fault("the agent of the session refuses to publish '{url}' (answer {grant.status})", self.dir)
+        }
+        if grant.epoch != epoch {
+            // The directory knew a later epoch of the identity: bound again at the one it gives.
+            net.link.unbind(url)
+            net.link.bind(actor, url, grant.epoch, grant.epoch)
+        }
+        var holding : struct Holding = { url: url, name: name, epoch: grant.epoch }
+        self.held[url] = holding
+    }
+
+    /# Withdraws an identity the program published. #/
+    fn withdraw(url : string) var {
+        net.link.unbind(url)
+        _ = self.held.remove(url)
+        if self.joined {
+            try {
+                _ = await self.directory.withdraw(self.own.node, url)
+            } catch (e : ActorException) {
+                // The agent went away: it comes back without the identity.
+            }
+        }
+    }
+
+    /# The way to the actor of another program that holds `url`; its `status` says when there is none. #/
+    fn find(url : string, name : string) var -> struct Reach {
+        self.need_agent()
+        var none : net.link.Link
+        var reach : struct Reach = { status: DIR_OK, link: none, epoch: 0, detail: "" }
+        var found : struct Found = { status: DIR_OK, node: "", socket: "", epoch: 0 }
+        try {
+            found = await self.directory.find(url, name)
+        } catch (e : ActorException) {
+            throw agent_lost(self.dir, e)
+        }
+        reach.status = found.status
+        reach.epoch = found.epoch
+        if found.status != DIR_OK {
+            return reach
+        }
+        if found.node == self.own.node {
+            // The directory still names this program, which holds the identity no more.
+            reach.status = DIR_UNKNOWN_IDENTITY
+            return reach
+        }
+        reach.detail = "the node '{found.node}'"
+        if self.links.contains(found.node) {
+            val kept : net.link.Link = self.links[found.node]
+            val open : bool = await kept.is_open()
+            if open {
+                reach.link = kept
+                return reach
+            }
+        }
+        try {
+            val dialed : struct Dialed = dial(found.socket, found.node, self.own)
+            self.hold_link(found.node, dialed.nonce, dialed.link)
+            reach.link = dialed.link
+        } catch (e : net.socket.SocketException) {
+            reach.status = DIR_UNREACHABLE
+            reach.detail = "the node '{found.node}': {e.message}"
+        } catch (e : net.link.LinkException) {
+            reach.status = DIR_UNREACHABLE
+            reach.detail = "the node '{found.node}': {e.message}"
+        } catch (e : fs.FsException) {
+            reach.status = DIR_UNREACHABLE
+            reach.detail = "the node '{found.node}': {e.message}"
+        }
+        return reach
+    }
+
+    /# The identities held under `prefix`, each by what follows it. #/
+    fn keys(prefix : string) var -> array<string> {
+        self.need_agent()
+        try {
+            var found : array<string> = await self.directory.keys(prefix)
+            return mov found
+        } catch (e : ActorException) {
+            throw agent_lost(self.dir, e)
+        }
+        return []
+    }
+
+    /# What the directory of the session says of a name. #/
+    fn describe(name : string) var -> struct Known {
+        self.need_agent()
+        try {
+            val known : struct Known = await self.directory.describe(name)
+            return known
+        } catch (e : ActorException) {
+            throw agent_lost(self.dir, e)
+        }
+        var none : struct Known = { known: false, name: name, kind: "", package: "", nomad: false }
+        return none
+    }
+
+    /# Opens the socket of the program, for the programs that reach its actors (16.2, r. 5). #/
+    private fn listen() var {
+        try {
+            if fs.exists(self.socket_path) {
+                fs.remove(self.socket_path)
+            }
+            var server : net.socket.Socket = local_socket()
+            server.bind_path(self.socket_path)
+            if os.platform() != "windows" {
+                fs.set_mode(self.socket_path, 384)
+            }
+            server.listen(16)
+            val acceptor : Acceptor = spawn<Acceptor>()
+            acceptor.serve(mov server, self.own.user, self())
+            self.listening = true
+        } catch (e : net.socket.SocketException) {
+            throw session_fault("the program cannot listen on '{self.socket_path}': {e.message}", self.dir)
+        } catch (e : fs.FsException) {
+            throw session_fault("the program cannot listen on '{self.socket_path}': {e.message}", self.dir)
+        }
+    }
+
+    private fn hold_link(node : string, nonce : string, link : net.link.Link) var {
+        self.links[node] = link
+        self.nonces[node] = nonce
+        val watch : LinkWatch = spawn<LinkWatch>()
+        watch.watch(link, self(), node, nonce)
+    }
+
+    /# A program made a link to this one. #/
+    fn linked(node : string, nonce : string, link : Actor) var {
+        self.hold_link(node, nonce, cast<net.link.Link>(link))
+    }
+
+    /# A link is lost: the agent's (16.2, r. 10), or a program's. #/
+    fn unlinked(node : string, nonce : string, reason : string) var {
+        if node == AGENT_NODE {
+            if nonce == self.agent_nonce {
+                self.joined = false
+                if self.held.len() > 0 {
+                    self.scheduleOnce("rejoin", REJOIN_EVERY_MS)
+                }
+            }
+            return
+        }
+        if self.nonces.get_or(node, "") == nonce {
+            _ = self.links.remove(node)
+            _ = self.nonces.remove(node)
+        }
+    }
+
+    /# A program that holds names looks for the agent until it is back (16.2, r. 11). #/
+    override fn onTimer(name : string) var {
+        if self.joined or self.held.len() == 0 {
+            return
+        }
+        try {
+            self.attach(false)
+        } catch (e : BusUnavailableException) {
+            self.scheduleOnce("rejoin", REJOIN_EVERY_MS)
+        }
+    }
+}
+
+/# The session of the program: one actor, made at the first need. #/
+fn session_actor() -> Session {
+    if not lang.actor.has(SESSION_ACTOR) {
+        val made : Session = spawn<Session>()
+        try {
+            lang.actor.register(SESSION_ACTOR, made)
+        } catch (e : ActorException) {
+            _ = lang.actor.stop(made)
+        }
+    }
+    return cast<Session>(lang.actor.lookup(SESSION_ACTOR))
+}

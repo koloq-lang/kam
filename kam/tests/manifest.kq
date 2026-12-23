@@ -1,0 +1,25 @@
+/#
+The manifests a program's bus is formed from (specification, A.1 § 3.2): the cases of
+cases.toml run this program over the manifests of one directory of tests/fixtures each, and
+say what it must print.
+#/
+program manifest_test
+
+import io
+import kam
+
+fn main() -> int32 {
+    try {
+        val bus = kam.open(kam.Scope.PROCESS)
+        io.println("opened: the program's package is '{bus.caller().package}'")
+        try {
+            val cart : struct kam.NameInfo = bus.describe("kam:cart")
+            io.println("cart: {cart.kind}, declared by {cart.package}")
+        } catch (e : kam.UnknownNameException) {
+            io.println("cart: unknown name")
+        }
+    } catch (e : kam.BusUnavailableException) {
+        io.println(e.message)
+    }
+    return 0
+}

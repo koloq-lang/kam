@@ -1,0 +1,42 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+/#
+kam-bench: the benches of the Koloq Actor Mesh -- `local` (one machine, the level N0), and
+later `multi` (several) and `soak` (a long run).
+
+    kam-bench --version
+    kam-bench local [--seed N] [--wait DUR] [--idle DUR] [--limit DUR] [--report DIR] [S01 S02 S07]
+
+The program plays every part of a run: `local` starts it again for each scenario, as the node
+that drives it (`scenario SID`), and the scenarios start it again for the programs of their
+session (`part ...`). The scenarios are in scenarios.kq, the run and its report in local.kq.
+#/
+program kam_bench
+
+import io
+import os
+import kam
+
+fn usage() -> int32 {
+    io.eprintln("usage: kam-bench --version")
+    io.eprintln("       kam-bench local [--seed N] [--wait DUR] [--idle DUR] [--limit DUR] [--report DIR] [SCENARIO...]")
+    return 2
+}
+
+fn main() -> int32 {
+    var args : array<string> = os.args()
+    if args.len() == 2 and args[1] == "--version" {
+        io.println("kam-bench " + kam.version())
+        return 0
+    }
+    if args.len() >= 2 and args[1] == "local" {
+        return run_local(args[2:args.len()])
+    }
+    if args.len() == 3 and args[1] == "scenario" {
+        return run_scenario(args[2])
+    }
+    if args.len() >= 3 and args[1] == "part" {
+        return run_part(args[2:args.len()])
+    }
+    return usage()
+}

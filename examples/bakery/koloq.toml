@@ -1,0 +1,27 @@
+[package]
+name = "bakery"
+version = "0.1.0"
+description = "The bakery: an application of two packages and three actors, on the bus of the session"
+license = "MIT OR Apache-2.0"
+authors = ["Koloq contributors"]
+targets = ["kqs", "kqx"]
+
+[dependencies]
+kam = { path = "../../kam" }
+kitchen = { path = "../kitchen" }
+
+[resolution]
+allow_global_libs = false
+
+# The package deploys its manifest: the bus reads the published names from it.
+[resources]
+dir = "."
+include = ["/koloq.toml"]
+
+# An order exists for the customer that gives its key (`kam:bakery.order/ada`), made on
+# demand by `factory` where a host makes actors.
+[[bus.actor]]
+name = "bakery.order"
+class = "Order"
+kind = "on-demand"
+factory = "new_order"

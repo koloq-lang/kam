@@ -1,0 +1,186 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+/#
+The bakery example on the bus of a session (specification, 16.2; 3.3 at tier 0), with the bench
+of tier 0, `kam.testing`: its programs are the real ones (`bakery.kqx`, each a node of its own),
+started in a session the test makes, and the test joins the bus itself.
+
+The manifests read are those of the two packages, `bakery` and `kitchen` (tests/cases.toml).
+#/
+program bakery_test
+
+import fs
+import os
+import path
+import process
+import test
+import kam
+import kam.testing
+import kitchen
+import bakery
+
+fn quick() -> struct kam.testing.Durations {
+    var d : struct kam.testing.Durations = { wait_ms: 20000, idle_ms: 5000 }
+    return d
+}
+
+/# The directory the workspace built its programs in: two above this test's own (`debug/tests/bakery`). #/
+fn built_dir() -> string {
+    var own : path.Path = path.Path.create(os.args()[0])
+    if not own.is_absolute() {
+        own = path.Path.create(fs.cwd()).join(os.args()[0])
+    }
+    return own.parent().parent().parent().to_string()
+}
+
+fn bakery_kqx() -> string {
+    return path.Path.create(built_dir()).join("bakery.kqx").to_string()
+}
+
+/# The agent the workspace built, beside the program. #/
+fn here_agent() -> string {
+    return path.Path.create(built_dir()).join("kamagent.kqx").to_string()
+}
+
+/#
+The session of the tests. A program joins the bus of one session, the first it opens: the
+tests share this one, and run in the order they are added.
+#/
+var shared : kam.testing.TestSession
+
+fn a_session() -> kam.testing.TestSession {
+    if shared == nil {
+        shared = kam.testing.session(1, quick())
+        shared.use_agent(here_agent())
+        shared.use_program(bakery_kqx())
+    }
+    return shared
+}
+
+/# What a verb that gives a reference raises, as a text; "found" when it raises nothing. #/
+fn reaching(bus : kam.Bus, verb : string, url : string) -> string {
+    try {
+        if verb == "get" {
+            _ = bus.get<kitchen.OvenApi>(url)
+        } else {
+            _ = bus.lookup<kitchen.OvenApi>(url)
+        }
+    } catch (e : kam.UnknownNameException) {
+        return "UnknownName"
+    } catch (e : kam.UnknownIdentityException) {
+        return "UnknownIdentity"
+    } catch (e : kam.WrongKindException) {
+        return "WrongKind kind={e.kind} verb={e.verb}"
+    } catch (e : kam.NoNodeException) {
+        return "NoNode"
+    }
+    return "found"
+}
+
+// ---- The names the two packages declare ------------------------------------------------------
+
+fn test_the_names_of_the_two_packages() {
+    var s : kam.testing.TestSession = a_session()
+    val bus : kam.Bus = s.bus()
+    val oven : struct kam.NameInfo = bus.describe("kam:kitchen.oven")
+    test.assert_eq<string>(oven.kind, "single")
+    test.assert_eq<string>(oven.package, "kitchen")
+    val baker : struct kam.NameInfo = bus.describe("kam:kitchen.baker")
+    test.assert_eq<string>(baker.kind, "actor-pool")
+    test.assert_eq<string>(baker.package, "kitchen")
+    val order : struct kam.NameInfo = bus.describe("kam:bakery.order/ada")
+    test.assert_eq<string>(order.kind, "on-demand")
+    test.assert_eq<string>(order.package, "bakery")
+}
+
+// ---- A program that serves, a program that calls ---------------------------------------------
+
+/#
+Runs `part` with the program `oven` serving, and kills it whatever happens: the next test
+starts it again, and a test that fails leaves no oven running.
+#/
+fn with_the_oven(part : fn(kam.testing.TestSession, kam.Bus)) {
+    var s : kam.testing.TestSession = a_session()
+    _ = s.start("oven", ["serve"])
+    val bus : kam.Bus = s.bus()
+    try {
+        s.wait_until("the oven is published", || -> bool { return reaching(bus, "lookup", "kam:kitchen.oven") == "found" })
+        part(s, bus)
+    } finally {
+        s.kill("oven")
+    }
+    s.wait_until("the oven is withdrawn", || -> bool { return reaching(bus, "lookup", "kam:kitchen.oven") == "UnknownIdentity" })
+}
+
+fn call_from_one_program_to_the_other(s : kam.testing.TestSession, bus : kam.Bus) {
+    // The program that calls is the application's own, run to its end.
+    val user : string = bus.caller().principal
+    val out : process.Output = s.run("client", ["order", "bread"])
+    test.assert_eq<int32>(out.code, 0)
+    test.assert_eq<string>(process.stdout_string(out), "bread baked for {user}\n")
+    // And the test itself, a third program, calls the oven too.
+    val oven : kitchen.OvenApi = bus.lookup<kitchen.OvenApi>("kam:kitchen.oven")
+    val said : string = await oven.bake("rolls")
+    test.assert_eq<string>(said, "rolls baked for {user}")
+    val n : int32 = await oven.baked()
+    test.assert_eq<int32>(n, 2)
+}
+
+fn test_a_call_from_one_program_to_the_other() {
+    with_the_oven(call_from_one_program_to_the_other)
+}
+
+fn test_a_name_nobody_serves() {
+    var s : kam.testing.TestSession = a_session()
+    val bus : kam.Bus = s.bus()
+    test.assert_eq<string>(reaching(bus, "lookup", "kam:kitchen.oven"), "UnknownIdentity")
+    test.assert_eq<string>(reaching(bus, "lookup", "kam:kitchen.nothing"), "UnknownName")
+    val out : process.Output = s.run("client", ["order", "bread"])
+    test.assert_eq<int32>(out.code, 1)
+}
+
+fn test_the_kind_of_a_name_tells_the_verb() {
+    var s : kam.testing.TestSession = a_session()
+    val bus : kam.Bus = s.bus()
+    test.assert_eq<string>(reaching(bus, "lookup", "kam:kitchen.oven/k"), "WrongKind kind=single verb=lookup")
+    test.assert_eq<string>(reaching(bus, "lookup", "kam:bakery.order/ada"), "WrongKind kind=on-demand verb=get")
+    test.assert_eq<string>(reaching(bus, "lookup", "kam:kitchen.baker"), "WrongKind kind=actor-pool verb=get")
+    // No host of the session makes the actors of a name on demand nor of a pool.
+    test.assert_eq<string>(reaching(bus, "get", "kam:bakery.order/ada"), "NoNode")
+    test.assert_eq<string>(reaching(bus, "get", "kam:kitchen.baker"), "NoNode")
+}
+
+fn the_oven_is_found(s : kam.testing.TestSession, bus : kam.Bus) {
+    test.assert_eq<string>(reaching(bus, "lookup", "kam:kitchen.oven"), "found")
+}
+
+fn test_the_oven_goes_with_its_program() {
+    // Withdrawn once its program is killed: `with_the_oven` waits for it.
+    with_the_oven(the_oven_is_found)
+}
+
+// ---- The factory of the orders ----------------------------------------------------------------
+
+fn test_the_factory_of_the_orders_takes_the_key() {
+    // A name on demand: its factory is given the instance key (`ada` of `kam:bakery.order/ada`).
+    val order : bakery.OrderApi = bakery.new_order("ada")
+    order.add("bread")
+    val items : array<string> = await order.items()
+    test.assert_eq<int64>(items.len(), 1)
+    test.assert_eq<string>(items[0], "bread")
+}
+
+fn main() -> int32 {
+    // The manifests the build deployed for the packages of the application, one directory each.
+    os.set_env("KOLOQ_RESOURCE_PATH", path.Path.create(built_dir()).join("resources").to_string())
+    var runner : test.TestRunner = test.TestRunner()
+    runner.add("the names of the two packages", test_the_names_of_the_two_packages)
+    runner.add("a name nobody serves", test_a_name_nobody_serves)
+    runner.add("the kind of a name tells the verb", test_the_kind_of_a_name_tells_the_verb)
+    runner.add("a call from one program to the other", test_a_call_from_one_program_to_the_other)
+    runner.add("the oven goes with its program", test_the_oven_goes_with_its_program)
+    runner.add("the factory of the orders takes the key", test_the_factory_of_the_orders_takes_the_key)
+    val code : int32 = runner.run_and_report()
+    a_session().stop()
+    return code
+}

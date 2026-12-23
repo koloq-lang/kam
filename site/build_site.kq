@@ -1,0 +1,963 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+program build_site
+
+// The site of KAM, built from the repository: the pages of site/pages, the guide of
+// doc/guide, a page per example of examples/, the reference of the library that koloq doc
+// made, and the assets of site/assets, each Markdown page in the frame of site/layout.html.
+// Then every link and every anchor of the site built, the reference included, is checked:
+// a link that leads nowhere in the site fails the build.
+//
+//   build_site <repository> <out> <reference>   <out> must not exist; <reference> is the
+//                                               directory koloq doc wrote (target/doc)
+//   build_site --check <out>                    the check alone, on a site already built
+//
+// Prints what it built and the links it checked; exits 0, 1 when a link is broken, 2 on a
+// wrong use.
+
+import io
+import io.file
+import os
+import fs
+import encoding.toml
+import encoding.markdown
+import kqtc.doc.highlight
+
+// A page of the site: where it goes, its title and summary, the section of the navigation
+// it belongs to, and its HTML, which goes in the frame.
+class Page {
+    var path : string
+    var title : string
+    var description : string
+    var section : string
+    var body : string
+
+    fn init(path : string, title : string, description : string, section : string, body : string) {
+        self.path = path
+        self.title = title
+        self.description = description
+        self.section = section
+        self.body = body
+    }
+}
+
+// What every page needs to know: the repository, the settings of site/site.toml, and the
+// pages a Markdown file of the repository becomes (its path in the repository -> its path
+// in the site), so that a link between two files becomes a link between two pages.
+class Site {
+    var repo : string
+    var url : string
+    var repository : string
+    var tag : string
+    var release : string
+    var koloq : string
+    var version : string
+    var koloq_build : string
+    var pages : map<string, string>
+    var examples : map<string, string>
+
+    fn init(repo : string) {
+        self.repo = repo
+        var conf : encoding.toml.TomlValue = encoding.toml.parse(io.file.read_file(repo + "/site/site.toml")).get("site")
+        self.url = conf.get("url").as_string()
+        self.repository = conf.get("repository").as_string()
+        self.tag = conf.get("tag").as_string()
+        self.release = conf.get("release").as_string()
+        self.koloq = conf.get("koloq").as_string()
+        var manifest : encoding.toml.TomlValue = encoding.toml.parse(io.file.read_file(repo + "/kam/koloq.toml"))
+        self.version = manifest.get("package").get("version").as_string()
+        self.koloq_build = io.file.read_file(repo + "/tests/koloq-build").trim()
+        self.pages = {}
+        self.examples = {}
+    }
+
+    // The words of a page that come from the repository: @@NAME@@ -> its value.
+    fn fill(text : string) -> string {
+        return text.replace("@@VERSION@@", version).replace("@@KOLOQ_BUILD@@", koloq_build)
+            .replace("@@REPOSITORY@@", repository).replace("@@TAG@@", tag).replace("@@RELEASE@@", release)
+            .replace("@@KOLOQ@@", koloq)
+    }
+
+    // The address of a file or a directory of the repository, on the public repository.
+    fn source_url(path : string) -> string {
+        var kind : string = fs.is_dir(repo + "/" + path) ? "/tree/" : "/blob/"
+        return repository + kind + release + "/" + path
+    }
+}
+
+// ---- paths -------------------------------------------------------------------------------
+
+// The directory of a path: "a/b/c.md" -> "a/b", "c.md" -> "".
+fn dir_of(p : string) -> string {
+    var i : int32 = p.len() - 1
+    while i >= 0 {
+        if p.char_at(i) == '/' {
+            return p.substring(0, i)
+        }
+        i = i - 1
+    }
+    return ""
+}
+
+// The last part of a path.
+fn base_of(p : string) -> string {
+    var d : string = dir_of(p)
+    return d == "" ? p : p.substring(d.len() + 1, p.len())
+}
+
+// A relative path without "." nor "..": "guide/../a/./b" -> "a/b". A ".." that goes above
+// the root stays, so that the check finds no file there.
+fn normalize(p : string) -> string {
+    var out : array<string> = []
+    for var part in p.split("/") {
+        if part == "" || part == "." {
+            continue
+        }
+        if part == ".." && out.len() > 0 && out[out.len() - 1] != ".." {
+            _ = out.pop()
+        } else {
+            out.append(part)
+        }
+    }
+    return out.join("/")
+}
+
+// The way from a page back to the root of the site: "" for "index.html", "../" for
+// "guide/index.html".
+fn root_of(page : string) -> string {
+    return "../".repeat(page.count("/"))
+}
+
+// ---- HTML --------------------------------------------------------------------------------
+
+fn strip_tags(html : string) -> string {
+    var out : string = ""
+    var i : int32 = 0
+    var start : int32 = 0
+    while i < html.len() {
+        if html.char_at(i) == '<' {
+            out = out + html.substring(start, i)
+            var end : int32 = html.find(">", i)
+            if end < 0 {
+                return out
+            }
+            i = end + 1
+            start = i
+        } else {
+            i = i + 1
+        }
+    }
+    return out + html.substring(start, html.len())
+}
+
+// The anchor of a heading, as GitHub makes it: its text in lower case, the letters, digits,
+// "-" and "_" kept, each space a "-".
+fn slug(html : string) -> string {
+    var t : string = strip_tags(html).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+        .replace("&quot;", "").lower()
+    var out : string = ""
+    var i : int32 = 0
+    while i < t.len() {
+        var c : char = t.char_at(i)
+        if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' {
+            out = out + t.substring(i, i + 1)
+        } else if c == ' ' {
+            out = out + "-"
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// Each heading of levels 2 to 4 gets its anchor: <h2 id="the-bus">The bus</h2>; a second
+// heading of the same text gets "-1", as on GitHub.
+fn add_heading_ids(html : string) -> string {
+    var seen : map<string, int32> = {}
+    var out : string = ""
+    var pos : int32 = 0
+    while true {
+        var at : int32 = html.find("<h", pos)
+        if at < 0 || at + 4 > html.len() {
+            break
+        }
+        var level : char = html.char_at(at + 2)
+        if (level < '2' || level > '4') || html.char_at(at + 3) != '>' {
+            out = out + html.substring(pos, at + 2)
+            pos = at + 2
+            continue
+        }
+        var close : string = "</h" + html.substring(at + 2, at + 3) + ">"
+        var end : int32 = html.find(close, at)
+        if end < 0 {
+            break
+        }
+        var inner : string = html.substring(at + 4, end)
+        var id : string = slug(inner)
+        var n : int32 = seen.get_or(id, 0)
+        seen[id] = n + 1
+        if n > 0 {
+            id = id + "-" + n.to_string()
+        }
+        out = out + html.substring(pos, at + 3) + " id=\"" + id + "\">" + inner + close
+        pos = end + close.len()
+    }
+    return out + html.substring(pos, html.len())
+}
+
+// The Markdown of a page as HTML. The words of the repository (@@VERSION@@...) are filled in
+// first, so that the colouring sees the code as the reader does.
+fn render(site : Site, md : string) -> string {
+    var o : encoding.markdown.MarkdownOptions = encoding.markdown.MarkdownOptions()
+    o.html = true
+    o.tables = true
+    o.lang_prefix = "language-"
+    return add_heading_ids(highlight_blocks(encoding.markdown.to_html(site.fill(md), o)))
+}
+
+// The value of a comment `<!-- name: value -->` of a Markdown page, or "".
+fn meta(md : string, name : string) -> string {
+    var key : string = "<!-- " + name + ":"
+    var at : int32 = md.find(key)
+    if at < 0 {
+        return ""
+    }
+    var end : int32 = md.find("-->", at)
+    return md.substring(at + key.len(), end).trim()
+}
+
+// The title of a Markdown page: its first heading "# ...", without its markup.
+fn title_of(md : string) -> string {
+    for var line in md.split("\n") {
+        if line.starts_with("# ") {
+            return strip_tags(encoding.markdown.inline_to_html(line.substring(2, line.len()).trim()))
+        }
+    }
+    return ""
+}
+
+// The summary of a page that has none: its first paragraph, cut at a sentence.
+fn first_paragraph(html : string) -> string {
+    var at : int32 = html.find("<p>")
+    if at < 0 {
+        return ""
+    }
+    var t : string = strip_tags(html.substring(at, html.find("</p>", at))).replace("\n", " ")
+    var dot : int32 = t.find(". ")
+    return dot > 0 ? t.substring(0, dot + 1) : t
+}
+
+// The value of an attribute that starts at `at` (just after `href="`), up to its quote.
+fn attribute_at(html : string, at : int32) -> string {
+    var end : int32 = html.find("\"", at)
+    return end < 0 ? "" : html.substring(at, end)
+}
+
+fn is_external(link : string) -> bool {
+    return link.contains("://") || link.starts_with("mailto:") || link.starts_with("data:")
+        || link.starts_with("javascript:") || link.starts_with("//")
+}
+
+// The links of a page rendered from a file of the repository, `source`, which goes to
+// `page`: a link to another Markdown file that is a page of the site goes to that page, a
+// link into an example to its page, any other link into the repository to the public
+// repository.
+fn rewrite_links(site : Site, html : string, source : string, page : string) -> string {
+    var out : string = ""
+    var pos : int32 = 0
+    while true {
+        var at : int32 = html.find("href=\"", pos)
+        if at < 0 {
+            break
+        }
+        at = at + 6
+        var link : string = attribute_at(html, at)
+        out = out + html.substring(pos, at)
+        pos = at + link.len()
+        if link == "" || link.starts_with("#") || is_external(link) {
+            out = out + link
+            continue
+        }
+        var frag : string = ""
+        var target : string = link
+        var hash : int32 = link.find("#")
+        if hash >= 0 {
+            frag = link.substring(hash, link.len())
+            target = link.substring(0, hash)
+        }
+        var path : string = normalize(dir_of(source) + "/" + target)
+        if site.pages.contains(path) {
+            out = out + root_of(page) + site.pages[path] + frag
+        } else if path.starts_with("examples/") && site.examples.contains(path.split("/")[1]) {
+            out = out + root_of(page) + site.examples[path.split("/")[1]]
+        } else {
+            out = out + site.source_url(path) + frag
+        }
+    }
+    return out + html.substring(pos, html.len())
+}
+
+// ---- the pages ---------------------------------------------------------------------------
+
+fn nav_of(site : Site, page : Page) -> string {
+    var items : array<string> = ["Guide|guide/index.html|guide", "Examples|examples/index.html|examples",
+        "API|api/kam/index.html|api", "Install|install.html|install"]
+    var out : string = ""
+    for var item in items {
+        var p : array<string> = item.split("|")
+        var current : string = p[2] == page.section ? " aria-current=\"page\"" : ""
+        out = out + "          <a href=\"" + root_of(page.path) + p[1] + "\"" + current + ">" + p[0] + "</a>\n"
+    }
+    out = out + "          <a href=\"" + site.repository + "\">GitHub</a>\n"
+    out = out + "          <a href=\"" + site.koloq + "\">Koloq</a>"
+    return out
+}
+
+fn write_page(site : Site, layout : string, out : string, page : Page) {
+    var canonical : string = page.path == "index.html" ? site.url : site.url + page.path
+    if canonical.ends_with("/index.html") {
+        canonical = canonical.substring(0, canonical.len() - 10)
+    }
+    var title : string = page.path == "index.html" ? page.title : page.title + " — KAM"
+    var html : string = layout.replace("@@NAV@@", nav_of(site, page))
+        .replace("@@CONTENT@@", page.body)
+        .replace("@@TITLE@@", encoding.markdown.escape_html(title))
+        .replace("@@DESCRIPTION@@", encoding.markdown.escape_html(page.description))
+        .replace("@@CANONICAL@@", canonical)
+        .replace("@@ROOT@@", root_of(page.path))
+    html = site.fill(html)
+    var file : string = out + "/" + page.path
+    fs.mkdir_all(dir_of(file))
+    io.file.write_file(file, html)
+}
+
+// A page of prose: the content in the column of the guide.
+fn prose(html : string) -> string {
+    return "<div class=\"wrap prose doc\">\n" + html + "</div>\n"
+}
+
+// The pages of site/pages: index.md -> index.html, install.md -> install.html.
+fn own_pages(site : Site) -> array<Page> {
+    var out : array<Page> = []
+    var names : array<string> = fs.list_dir(site.repo + "/site/pages")
+    names.sort()
+    for var name in names {
+        if not name.ends_with(".md") {
+            continue
+        }
+        var md : string = site.fill(io.file.read_file(site.repo + "/site/pages/" + name))
+        var path : string = name.substring(0, name.len() - 3) + ".html"
+        var title : string = meta(md, "title")
+        if title == "" {
+            title = path == "index.html" ? "Koloq Actor Mesh (KAM)" : title_of(md)
+        }
+        var html : string = render(site, md)
+        var cls : string = meta(md, "class")
+        var body : string = cls == "" ? prose(html) : "<div class=\"" + cls + "\">\n" + html + "</div>\n"
+        var section : string = path.substring(0, path.len() - 5)
+        out.append(Page(path, title, meta(md, "description"), section, body))
+    }
+    return out
+}
+
+// The chapters of the guide: the Markdown files of doc/guide but its README.md, in order.
+fn chapter_names(site : Site) -> array<string> {
+    var out : array<string> = []
+    var dir : string = site.repo + "/doc/guide"
+    if fs.is_dir(dir) {
+        for var name in fs.list_dir(dir) {
+            if name.ends_with(".md") && name != "README.md" {
+                out.append(name)
+            }
+        }
+    }
+    out.sort()
+    return out
+}
+
+// The page each file of the repository becomes, before any page is rendered: a link of
+// any page may lead to any other.
+fn register(var site : Site) {
+    for var name in chapter_names(site) {
+        site.pages["doc/guide/" + name] = "guide/" + name.substring(0, name.len() - 3) + ".html"
+    }
+    site.pages["doc/guide/README.md"] = "guide/index.html"
+    for var name in example_names(site) {
+        site.examples[name] = "examples/" + name + ".html"
+        site.pages["examples/" + name + "/README.md"] = "examples/" + name + ".html"
+    }
+}
+
+// The guide: doc/guide/README.md -> guide/index.html, each chapter NN-name.md ->
+// guide/NN-name.html, with the chapter before and after it.
+fn guide_pages(site : Site) -> array<Page> {
+    var out : array<Page> = []
+    var dir : string = site.repo + "/doc/guide"
+    var chapters : array<string> = chapter_names(site)
+    var titles : array<string> = []
+    for var name in chapters {
+        titles.append(title_of(io.file.read_file(dir + "/" + name)))
+    }
+    var index : string = ""
+    if fs.is_file(dir + "/README.md") {
+        index = rewrite_links(site, render(site, io.file.read_file(dir + "/README.md")), "doc/guide/README.md", "guide/index.html")
+    } else {
+        index = "<h1>The KAM guide</h1>\n"
+        if chapters.len() == 0 {
+            index = index + "<p>The guide of KAM " + site.version + " is not written yet: until it is, the <a href=\"../install.html\">install page</a>, the <a href=\"../examples/index.html\">examples</a> and the <a href=\"../api/kam/index.html\">reference</a> say how to use it.</p>\n"
+        } else {
+            index = index + "<ol class=\"chapters\">\n"
+            var i : int32 = 0
+            while i < chapters.len() {
+                index = index + "<li><a href=\"" + base_of(site.pages["doc/guide/" + chapters[i]]) + "\">"
+                    + encoding.markdown.escape_html(titles[i]) + "</a></li>\n"
+                i = i + 1
+            }
+            index = index + "</ol>\n"
+        }
+    }
+    out.append(Page("guide/index.html", "The guide", "The guide of the Koloq Actor Mesh (KAM): from what KAM is to the tests of your programs.", "guide", prose(index)))
+
+    var i : int32 = 0
+    while i < chapters.len() {
+        var source : string = "doc/guide/" + chapters[i]
+        var path : string = site.pages[source]
+        var html : string = rewrite_links(site, render(site, io.file.read_file(site.repo + "/" + source)), source, path)
+        var pager : string = "<nav class=\"pager\" aria-label=\"Chapters\">"
+        if i > 0 {
+            pager = pager + "<a class=\"prev\" href=\"" + base_of(site.pages["doc/guide/" + chapters[i - 1]]) + "\">← "
+                + encoding.markdown.escape_html(titles[i - 1]) + "</a>"
+        } else {
+            pager = pager + "<a class=\"prev\" href=\"index.html\">← The guide</a>"
+        }
+        if i + 1 < chapters.len() {
+            pager = pager + "<a class=\"next\" href=\"" + base_of(site.pages["doc/guide/" + chapters[i + 1]]) + "\">"
+                + encoding.markdown.escape_html(titles[i + 1]) + " →</a>"
+        }
+        pager = pager + "</nav>\n"
+        out.append(Page(path, titles[i], first_paragraph(html), "guide", prose(html + pager)))
+        i = i + 1
+    }
+    return out
+}
+
+// The names of the examples: the directories of examples/ that are packages.
+fn example_names(site : Site) -> array<string> {
+    var out : array<string> = []
+    if not fs.is_dir(site.repo + "/examples") {
+        return out
+    }
+    for var name in fs.list_dir(site.repo + "/examples") {
+        if fs.is_file(site.repo + "/examples/" + name + "/koloq.toml") {
+            out.append(name)
+        }
+    }
+    out.sort()
+    return out
+}
+
+// The manifest of an example as a user writes it: in the repository a dependency is
+// `name = { path = "../../kam" }` (or "../other"), so that the example is tested against the
+// current code; for a user it is by git and tag, those of site/site.toml.
+fn user_manifest(site : Site, text : string) -> string {
+    var out : array<string> = []
+    for var line in text.split("\n") {
+        var at : int32 = line.find("path = \"")
+        var end : int32 = line.find("\" }")
+        if line.find(" = ") > 0 && at > 0 && end > at {
+            var target : string = line.substring(at + 8, end)
+            var subdir : string = ""
+            if target.starts_with("../../") {
+                subdir = target.substring(6, target.len())
+            } else if target.starts_with("../") {
+                subdir = "examples/" + target.substring(3, target.len())
+            }
+            if subdir != "" {
+                out.append(line.substring(0, at) + "git = \"" + site.repository + "\", tag = \"" + site.tag
+                    + "\", subdir = \"" + subdir + "\"" + line.substring(end + 1, line.len()))
+                continue
+            }
+        }
+        out.append(line)
+    }
+    return out.join("\n")
+}
+
+fn code_block(language : string, text : string) -> string {
+    return "<pre><code class=\"language-" + language + "\">" + highlight_code(language, text) + "</code></pre>\n"
+}
+
+// A page per example: its README.md, else its description; then its manifest and the
+// files of its src/, as they are.
+fn example_pages(site : Site) -> array<Page> {
+    var out : array<Page> = []
+    var names : array<string> = example_names(site)
+    var list : string = "<h1>Examples</h1>\n<p>Programs that use KAM, each a package of the directory <code>examples</code> of the repository, built and run by its checks.</p>\n<div class=\"cards\">\n"
+    for var name in names {
+        var dir : string = "examples/" + name
+        var path : string = site.examples[name]
+        var manifest : encoding.toml.TomlValue = encoding.toml.parse(io.file.read_file(site.repo + "/" + dir + "/koloq.toml"))
+        var pkg : encoding.toml.TomlValue = manifest.get("package")
+        var description : string = pkg.has("description") ? pkg.get("description").as_string() : ""
+        var html : string = ""
+        if fs.is_file(site.repo + "/" + dir + "/README.md") {
+            html = rewrite_links(site, render(site, io.file.read_file(site.repo + "/" + dir + "/README.md")), dir + "/README.md", path)
+        } else {
+            html = "<h1>" + encoding.markdown.escape_html(name) + "</h1>\n<p>" + encoding.markdown.escape_html(description) + ".</p>\n"
+        }
+        html = html + "<h2 id=\"the-files\">The files</h2>\n<p>As they are in <a href=\"" + site.source_url(dir) + "\"><code>"
+            + dir + "</code></a>. The manifest below shows the dependencies as you write them in your package, by git and tag (<a href=\"../guide/02-first-actor.html#a-package-that-uses-kam\">why they differ from the repository</a>).</p>\n<h3><code>koloq.toml</code></h3>\n"
+            + code_block("toml", user_manifest(site, io.file.read_file(site.repo + "/" + dir + "/koloq.toml")))
+        var src : string = site.repo + "/" + dir + "/src"
+        if fs.is_dir(src) {
+            for var file in fs.walk_files(src) {
+                html = html + "<h3><code>src/" + file + "</code></h3>\n" + code_block("koloq", io.file.read_file(src + "/" + file))
+            }
+        }
+        html = html + "<nav class=\"pager\"><a class=\"prev\" href=\"index.html\">← Examples</a></nav>\n"
+        out.append(Page(path, "Example " + name, description, "examples", prose(html)))
+        list = list + "<div class=\"card\">\n<h4><a href=\"" + name + ".html\">" + encoding.markdown.escape_html(name)
+            + "</a></h4>\n<p>" + encoding.markdown.escape_html(description) + "</p>\n</div>\n"
+    }
+    list = list + "</div>\n"
+    out.append(Page("examples/index.html", "Examples", "Programs that use the Koloq Actor Mesh (KAM), each with its sources.", "examples", prose(list)))
+    return out
+}
+
+// ---- the check ---------------------------------------------------------------------------
+
+// The values of every `name="..."` of a page.
+fn attributes(html : string, name : string) -> array<string> {
+    var out : array<string> = []
+    var key : string = " " + name + "=\""
+    var pos : int32 = 0
+    while true {
+        var at : int32 = html.find(key, pos)
+        if at < 0 {
+            return out
+        }
+        var value : string = attribute_at(html, at + key.len())
+        out.append(value)
+        pos = at + key.len() + value.len()
+    }
+    return out
+}
+
+// Every link (href, src) of every page of `out` leads to a file of the site, and its
+// anchor, if any, to an id of that page. Returns the number of broken links.
+fn check(out : string) -> int32 {
+    var files : array<string> = []
+    for var f in fs.walk_files(out) {
+        if f.ends_with(".html") {
+            files.append(f)
+        }
+    }
+    var ids : map<string, bool> = {}
+    var texts : map<string, string> = {}
+    for var f in files {
+        var html : string = io.file.read_file(out + "/" + f)
+        texts[f] = html
+        for var id in attributes(html, "id") {
+            ids[f + "#" + id] = true
+        }
+        for var id in attributes(html, "name") {
+            ids[f + "#" + id] = true
+        }
+    }
+    var checked : int32 = 0
+    var external : map<string, bool> = {}
+    var broken : array<string> = []
+    for var f in files {
+        var links : array<string> = attributes(texts[f], "href")
+        links.extend(attributes(texts[f], "src"))
+        for var raw in links {
+            var link : string = raw.replace("&amp;", "&")
+            if link == "" {
+                continue
+            }
+            if is_external(link) {
+                external[link] = true
+                continue
+            }
+            checked = checked + 1
+            var frag : string = ""
+            var hash : int32 = link.find("#")
+            if hash >= 0 {
+                frag = link.substring(hash + 1, link.len())
+                link = link.substring(0, hash)
+            }
+            var query : int32 = link.find("?")
+            if query >= 0 {
+                link = link.substring(0, query)
+            }
+            var target : string = link == "" ? f : normalize(dir_of(f) + "/" + link)
+            if link.ends_with("/") || fs.is_dir(out + "/" + target) {
+                target = normalize(target + "/index.html")
+            }
+            if target.starts_with("..") || not fs.is_file(out + "/" + target) {
+                broken.append(f + ": " + raw + " (no " + target + ")")
+            } else if frag != "" && target.ends_with(".html") && not ids.contains(target + "#" + frag) {
+                broken.append(f + ": " + raw + " (no anchor #" + frag + " in " + target + ")")
+            }
+        }
+    }
+    io.println("site: " + files.len().to_string() + " pages, " + checked.to_string() + " links within the site checked, "
+        + broken.len().to_string() + " broken; " + external.len().to_string() + " addresses outside it, not followed")
+    for var b in broken {
+        io.println("  broken: " + b)
+    }
+    return broken.len()
+}
+
+// ---- Syntax colouring --------------------------------------------------------------------
+// The blocks of code of the site get the token classes of the reference of koloq doc
+// (kd, kt, nf, s, mi, c1...), coloured by site/assets/site.css. Koloq is coloured by the
+// highlighter of koloq doc itself (kqtc.doc.highlight, the toolchain's); it knows neither
+// TOML nor the shell, which are coloured here, a line at a time.
+
+fn span(cls : string, text : string) -> string {
+    if text == "" {
+        return ""
+    }
+    var escaped : string = encoding.markdown.escape_html(text)
+    return cls == "" ? escaped : "<span class=\"" + cls + "\">" + escaped + "</span>"
+}
+
+fn unescape_html(s : string) -> string {
+    return s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+}
+
+fn is_word(c : char) -> bool {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'
+}
+
+// The end of the string that starts at `i` of `line` (its quote included), or the end of the line.
+fn string_end(line : string, i : int32) -> int32 {
+    var quote : char = line.char_at(i)
+    var j : int32 = i + 1
+    while j < line.len() {
+        var c : char = line.char_at(j)
+        if c == '\\' && quote == '"' {
+            j = j + 2
+            continue
+        }
+        if c == quote {
+            return j + 1
+        }
+        j = j + 1
+    }
+    return line.len()
+}
+
+// The value of a TOML line (after the "="), or any run of it: strings, numbers, booleans.
+fn toml_value(text : string) -> string {
+    var out : string = ""
+    var i : int32 = 0
+    while i < text.len() {
+        var c : char = text.char_at(i)
+        if c == '"' || c == '\'' {
+            var end : int32 = string_end(text, i)
+            out = out + span("s", text.substring(i, end))
+            i = end
+        } else if c == '#' {
+            out = out + span("c1", text.substring(i, text.len()))
+            i = text.len()
+        } else if (c >= '0' && c <= '9') || is_word(c) {
+            var j : int32 = i
+            while j < text.len() && is_word(text.char_at(j)) {
+                j = j + 1
+            }
+            var word : string = text.substring(i, j)
+            var cls : string = ""
+            if word == "true" || word == "false" {
+                cls = "kc"
+            } else if c >= '0' && c <= '9' {
+                cls = "mi"
+            }
+            var k : int32 = j
+            while k < text.len() && text.char_at(k) == ' ' {
+                k = k + 1
+            }
+            if cls == "" && k < text.len() && text.char_at(k) == '=' {
+                cls = "nf"   // the key of an inline table
+            }
+            out = out + span(cls, word)
+            i = j
+        } else {
+            var j : int32 = i + 1
+            out = out + span(c == '=' ? "o" : (c == ' ' ? "" : "p"), text.substring(i, j))
+            i = j
+        }
+    }
+    return out
+}
+
+fn highlight_toml(code : string) -> string {
+    var out : string = ""
+    var lines : array<string> = code.split("\n")
+    for var n in 0..lines.len() {
+        var line : string = lines[n]
+        var t : string = line.trim()
+        var lead : int32 = 0
+        while lead < line.len() && (line.char_at(lead) == ' ' || line.char_at(lead) == '\t') {
+            lead = lead + 1
+        }
+        var indent : string = line.substring(0, lead)
+        var body : string = line.substring(lead, line.len())
+        if t.starts_with("#") {
+            out = out + indent + span("c1", body)
+        } else if t.starts_with("[") {
+            var hash : int32 = body.find(" #", 0)
+            var head : string = hash < 0 ? body : body.substring(0, hash)
+            out = out + indent + span("nc", head) + (hash < 0 ? "" : span("c1", body.substring(hash, body.len())))
+        } else {
+            var eq : int32 = body.find("=", 0)
+            var key : string = eq < 0 ? "" : body.substring(0, eq)
+            if eq > 0 && key.trim().len() > 0 && not key.contains("\"") {
+                out = out + indent + span("nf", key.trim()) + span("", key.substring(key.trim().len(), key.len()))
+                    + span("o", "=") + toml_value(body.substring(eq + 1, body.len()))
+            } else {
+                out = out + indent + toml_value(body)
+            }
+        }
+        if n < lines.len() - 1 {
+            out = out + "\n"
+        }
+    }
+    return out
+}
+
+fn highlight_shell(code : string) -> string {
+    var out : string = ""
+    var continued : bool = false   // the line before ends with "\", the command goes on
+    var lines : array<string> = code.split("\n")
+    for var n in 0..lines.len() {
+        var line : string = lines[n]
+        var i : int32 = 0
+        var command : bool = not continued   // the next word is the name of a command
+        continued = line.trim().ends_with("\\")
+        while i < line.len() {
+            var c : char = line.char_at(i)
+            if c == ' ' || c == '\t' {
+                var j : int32 = i
+                while j < line.len() && (line.char_at(j) == ' ' || line.char_at(j) == '\t') {
+                    j = j + 1
+                }
+                out = out + line.substring(i, j)
+                i = j
+            } else if c == '#' && (i == 0 || line.char_at(i - 1) == ' ' || line.char_at(i - 1) == '\t') {
+                out = out + span("c1", line.substring(i, line.len()))
+                i = line.len()
+            } else if c == '"' || c == '\'' {
+                var end : int32 = string_end(line, i)
+                out = out + span("s", line.substring(i, end))
+                i = end
+                command = false
+            } else if c == '$' && i == 0 && i + 1 < line.len() && line.char_at(i + 1) == ' ' {
+                out = out + span("p", "$")
+                i = i + 1
+            } else if c == '|' || c == '&' || c == ';' || c == '>' || c == '<' {
+                var j : int32 = i + 1
+                while j < line.len() && (line.char_at(j) == c) {
+                    j = j + 1
+                }
+                out = out + span("o", line.substring(i, j))
+                i = j
+                command = c == '|' || c == '&' || c == ';'
+            } else {
+                var j : int32 = i
+                while j < line.len() && not " \t\"'|&;<>".contains(line.substring(j, j + 1)) {
+                    j = j + 1
+                }
+                if j == i {
+                    j = i + 1
+                }
+                var word : string = line.substring(i, j)
+                var cls : string = ""
+                if command {
+                    cls = "nf"
+                    command = false
+                } else if word.starts_with("-") {
+                    cls = "nb"
+                } else if word.starts_with("$") {
+                    cls = "kt"
+                }
+                out = out + span(cls, word)
+                i = j
+            }
+        }
+        if n < lines.len() - 1 {
+            out = out + "\n"
+        }
+    }
+    return out
+}
+
+// The HTML of `code` (raw text) in the language of its fence.
+fn highlight_code(language : string, code : string) -> string {
+    var l : string = language.lower()
+    if l == "koloq" || l == "kq" {
+        return kqtc.doc.highlight.highlight(code, "koloq")
+    }
+    if l == "toml" {
+        return highlight_toml(code)
+    }
+    if l == "sh" || l == "bash" || l == "shell" || l == "console" {
+        return highlight_shell(code)
+    }
+    return encoding.markdown.escape_html(code)
+}
+
+// The blocks <pre><code class="language-X"> of `html`, coloured.
+fn highlight_blocks(html : string) -> string {
+    var open : string = "<pre><code class=\"language-"
+    var out : string = ""
+    var pos : int32 = 0
+    while true {
+        var at : int32 = html.find(open, pos)
+        if at < 0 {
+            break
+        }
+        var quote : int32 = html.find("\">", at + open.len())
+        var end : int32 = html.find("</code></pre>", at)
+        if quote < 0 || end < 0 || quote > end {
+            break
+        }
+        var language : string = html.substring(at + open.len(), quote)
+        var code : string = unescape_html(html.substring(quote + 2, end))
+        out = out + html.substring(pos, quote + 2) + highlight_code(language, code)
+        pos = end
+    }
+    return out + html.substring(pos, html.len())
+}
+
+// ---- The reference ------------------------------------------------------------------------
+// koloq doc has no option for the banner of its pages (it shows the name and the logo of
+// Koloq): once the reference is copied, its pages get that of KAM.
+
+// The last place of `needle` in `html` that starts before `limit`, or -1.
+fn last_before(html : string, needle : string, limit : int32) -> int32 {
+    var at : int32 = -1
+    var next : int32 = html.find(needle, 0)
+    while next >= 0 && next < limit {
+        at = next
+        next = html.find(needle, next + 1)
+    }
+    return at
+}
+
+// Each page of the reference that has a banner gets that of KAM; the number of pages that
+// keep that of Koloq (the build fails on any) is returned. The plain index of the workspace
+// has no banner and is left as it is.
+fn brand_reference(out : string) -> int32 {
+    var kept : int32 = 0
+    for var page in fs.walk_files(out + "/api") {
+        if not page.ends_with(".html") {
+            continue
+        }
+        var file : string = out + "/api/" + page
+        var html : string = io.file.read_file(file)
+        if html.find("kq-brand", 0) < 0 {
+            continue
+        }
+        var mark : int32 = html.find("koloq_logo_mark.svg", 0)
+        var src : int32 = mark < 0 ? -1 : last_before(html, "src=\"", mark)
+        var start : int32 = src < 0 ? -1 : last_before(html, "<a href=\"", src)
+        var end : int32 = mark < 0 ? -1 : html.find("</a>", mark)
+        if mark < 0 || src < 0 || start < 0 || end < 0 {
+            io.println("site: FAILED -- " + file + ": the banner of koloq doc is not where build_site.kq looks for it (koloq_logo_mark.svg, src=\", <a href=\" and </a>); it still shows Koloq")
+            kept = kept + 1
+            continue
+        }
+        var prefix : string = html.substring(src + 5, mark)   // the way to the assets of koloq doc, "./assets/"
+        var home : string = "../".repeat(page.count("/") + 1) + "index.html"
+        var brand : string = "<a href=\"" + home + "\" class=\"kq-brand\" aria-label=\"KAM, the Koloq Actor Mesh\">\n"
+            + "      <img src=\"" + prefix + "kam_logo_light.svg\" alt=\"KAM\" class=\"kq-brand-logo kq-logo-light\">\n"
+            + "      <img src=\"" + prefix + "kam_logo_dark.svg\" alt=\"KAM\" class=\"kq-brand-logo kq-logo-dark\">\n"
+            + "      <span class=\"kq-brand-pill\">DOCS</span>\n    </a>"
+        html = html.substring(0, start) + brand + html.substring(end + 4, html.len())
+        html = html.replace("koloq_favicon.svg", "kam_favicon.svg").replace(" — Koloq Docs</title>", " — KAM Docs</title>")
+        html = html.replace("<span>Koloq, the language and its ecosystem</span>", "<span>KAM, the Koloq Actor Mesh</span>")
+        if html.find("koloq_logo_mark.svg", 0) >= 0 || html.find("kq-brand-name", 0) >= 0 {
+            io.println("site: FAILED -- " + file + ": the banner still shows Koloq after build_site.kq replaced it")
+            kept = kept + 1
+        }
+        io.file.write_file(file, html)
+    }
+    for var dir in fs.walk_files(out + "/api") {
+        if dir.ends_with("koloq_favicon.svg") {
+            var folder : string = dir.substring(0, dir.len() - 17)
+            fs.copy(out + "/assets/brand/koloq_mesh_logo_light.svg", out + "/api/" + folder + "kam_logo_light.svg")
+            fs.copy(out + "/assets/brand/koloq_mesh_logo_dark.svg", out + "/api/" + folder + "kam_logo_dark.svg")
+            fs.copy(out + "/assets/brand/koloq_mesh_favicon.svg", out + "/api/" + folder + "kam_favicon.svg")
+        }
+    }
+    return kept
+}
+
+// koloq doc writes the place of each symbol with the absolute path of its file on the machine
+// that built the reference: the published pages give it from the root of the repository.
+// The number of pages that still hold the machine's path (the build fails on any) is returned.
+fn relative_sources(out : string, repo : string) -> int32 {
+    var kept : int32 = 0
+    var root : string = repo.ends_with("/") ? repo : repo + "/"
+    for var page in fs.walk_files(out + "/api") {
+        if not page.ends_with(".html") {
+            continue
+        }
+        var file : string = out + "/api/" + page
+        var html : string = io.file.read_file(file)
+        if html.find(root, 0) < 0 {
+            continue
+        }
+        html = html.replace("<code>" + root, "<code>")
+        if html.find(root, 0) >= 0 {
+            io.println("site: FAILED -- " + file + ": it still gives the path of the repository on this machine")
+            kept = kept + 1
+        }
+        io.file.write_file(file, html)
+    }
+    return kept
+}
+
+// ---- main --------------------------------------------------------------------------------
+
+fn main() -> int32 {
+    var args : array<string> = os.args()
+    if args.len() == 3 && args[1] == "--check" {
+        return check(args[2]) == 0 ? 0 : 1
+    }
+    if args.len() != 4 {
+        io.println("usage: build_site <repository> <out> <reference> | build_site --check <out>")
+        return 2
+    }
+    var out : string = args[2]
+    if fs.exists(out) {
+        io.println("build_site: " + out + " exists: remove it first")
+        return 2
+    }
+    var site : Site = Site(args[1])
+    var layout : string = io.file.read_file(site.repo + "/site/layout.html")
+    register(site)
+    var pages : array<Page> = example_pages(site)
+    pages.extend(guide_pages(site))
+    pages.extend(own_pages(site))
+    fs.mkdir_all(out)
+    for var page in pages {
+        write_page(site, layout, out, page)
+    }
+    fs.copy_tree(site.repo + "/site/assets", out + "/assets")
+    fs.copy_tree(args[3], out + "/api")
+    var unbranded : int32 = brand_reference(out) + relative_sources(out, site.repo)
+    // The address of the site, for a host that reads it (GitHub Pages): a domain of its own,
+    // never the host's default address (owner.github.io/repository), which needs none.
+    var host : string = site.url.replace("https://", "")
+    if host.ends_with("/") {
+        host = host.substring(0, host.len() - 1)
+    }
+    if host.find("/", 0) < 0 && not host.ends_with(".github.io") {
+        io.file.write_file(out + "/CNAME", host + "\n")
+    }
+    io.println("site: built in " + out + ": " + pages.len().to_string() + " pages of KAM " + site.version
+        + ", the reference of " + args[3])
+    return (check(out) == 0 && unbranded == 0) ? 0 : 1
+}

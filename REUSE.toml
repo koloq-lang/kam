@@ -1,0 +1,39 @@
+# Licensing of the files that carry no header of their own (REUSE 3.2,
+# https://reuse.software). A source file -- the Koloq code, the scripts -- states its
+# license in its first lines (SPDX-License-Identifier). The files below cannot or need
+# not: test programs and their references, documentation, manifests and data.
+version = 1
+
+# The fonts of the site, as koloq.org serves them (@fontsource): their own license.
+[[annotations]]
+path = ["site/assets/fonts/**"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2020 The Plus Jakarta Sans Project Authors", "2020 The JetBrains Mono Project Authors"]
+SPDX-License-Identifier = "OFL-1.1"
+
+# The marks and logos of Koloq and KAM, from Koloq's brand guidelines.
+[[annotations]]
+path = ["site/assets/brand/**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Koloq contributors"
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+[[annotations]]
+path = [
+    "tests/**",
+    "**/tests/**",
+    "**/*.md",
+    "**/*.ref",
+    "**/*.toml",
+    "**/*.txt",
+    "*.md",
+    "*.toml",
+    "koloq.lock",
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
+    ".gitignore",
+    ".gitattributes",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Koloq contributors"
+SPDX-License-Identifier = "MIT OR Apache-2.0"

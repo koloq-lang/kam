@@ -1,0 +1,15 @@
+/# The version of the library, run by `koloq test`. #/
+program version_test
+
+import test
+import kam
+
+fn test_version() {
+    test.assert_eq<string>(kam.version(), "0.1.0")
+}
+
+fn main() -> int32 {
+    var runner : test.TestRunner = test.TestRunner()
+    runner.add("version", test_version)
+    return runner.run_and_report()
+}

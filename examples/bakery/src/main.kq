@@ -1,0 +1,44 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+/#
+bakery: an application of two packages, `kitchen` (an oven, a pool of bakers) and `bakery`
+(the orders), on the bus of the session.
+
+    kqvm --host --node oven    bakery.kqx serve        publishes `kitchen.oven`, and serves
+    kqvm --host --node client  bakery.kqx order ITEM   "ITEM baked for <user>"
+#/
+program bakery_app
+
+import io
+import os
+import kam
+import kitchen
+import bakery
+
+fn main() -> int32 {
+    var args : array<string> = os.args()
+    if args.len() < 2 or (args[1] == "order" and args.len() != 3) or (args[1] != "serve" and args[1] != "order") {
+        io.eprintln("usage: bakery serve | bakery order ITEM (as a node: kqvm --host --node NODE bakery.kqx ...)")
+        return 2
+    }
+    try {
+        val bus : kam.Bus = kam.open()
+        if args[1] == "serve" {
+            val oven : kitchen.Oven = spawn<kitchen.Oven>()
+            _ = bus.connect<kitchen.OvenApi>(oven, "kam:kitchen.oven")
+            io.println("the oven is on the bus {bus.name()}")
+            // The program has published a name: it serves until it is stopped.
+            return 0
+        }
+        val oven : kitchen.OvenApi = bus.lookup<kitchen.OvenApi>("kam:kitchen.oven")
+        val baked : string = await oven.bake(args[2])
+        io.println(baked)
+    } catch (e : kam.BusUnavailableException) {
+        io.eprintln("bakery: {e.message}")
+        return 1
+    } catch (e : kam.UnknownIdentityException) {
+        io.eprintln("bakery: nobody serves 'kitchen.oven' in this session: start `bakery serve` first")
+        return 1
+    }
+    return 0
+}

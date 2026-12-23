@@ -1,0 +1,13 @@
+[package]
+name = "shop"
+version = "1.0.0"
+
+[[bus.actor]]
+name = "cart"
+class = "Basket"
+kind = "group"
+
+[[bus.actor]]
+name = "basket"
+class = "Basket"
+kind = "group"

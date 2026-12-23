@@ -1,0 +1,33 @@
+# The manifest of a package of anchored actors, as the tests of the bus read it: the classes
+# are those of the test programs.
+[package]
+name = "shop"
+version = "1.0.0"
+targets = ["kqx"]
+
+[[bus.actor]]
+name = "shop.gateway"
+class = "Gateway"
+kind = "single"
+
+[[bus.actor]]
+name = "cart"
+class = "Basket"
+kind = "group"
+
+[[bus.actor]]
+name = "shop.session"
+class = "SessionHolder"
+kind = "on-demand"
+factory = "make_session"
+
+[[bus.actor]]
+name = "forge.compile"
+class = "Compiler"
+kind = "actor-pool"
+factory = "new_compiler"
+
+[[bus.actor]]
+name = "shop.probe"
+class = "Probe"
+kind = "group"

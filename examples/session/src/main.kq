@@ -1,0 +1,54 @@
+// Copyright (c) 2026 Koloq contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+/#
+session: two programs of one user that talk on the bus of the session, without a cluster.
+
+    kqvm --host --node greeter session.kqx serve     publishes `greeter`, and serves
+    kqvm --host --node caller  session.kqx Ada       calls it: "hello Ada, from the session of <user>"
+
+Each is a node of the virtual machine, under a name of its own. The first that opens the
+bus starts the agent of the session (`kamagent`), which stops by itself once both have ended.
+#/
+program session
+
+import io
+import os
+import kam
+
+actor interface GreeterApi {
+    fn greet(name : string) -> string
+}
+
+actor class Greeter extends kam.BusActor implements GreeterApi {
+    fn greet(name : string) -> string {
+        return "hello {name}, from the session of {self.caller().principal}"
+    }
+}
+
+fn main() -> int32 {
+    var args : array<string> = os.args()
+    if args.len() != 2 {
+        io.eprintln("usage: session serve | session NAME (as a node: kqvm --host --node NODE session.kqx ...)")
+        return 2
+    }
+    try {
+        val bus : kam.Bus = kam.open()
+        if args[1] == "serve" {
+            val greeter : Greeter = spawn<Greeter>()
+            _ = bus.connect<GreeterApi>(greeter, "kam:greeter")
+            io.println("greeter is on the bus {bus.name()}")
+            // The program has published a name: it serves until it is stopped.
+            return 0
+        }
+        val greeter : GreeterApi = bus.lookup<GreeterApi>("kam:greeter")
+        val said : string = await greeter.greet(args[1])
+        io.println(said)
+    } catch (e : kam.BusUnavailableException) {
+        io.eprintln("session: {e.message}")
+        return 1
+    } catch (e : kam.UnknownIdentityException) {
+        io.eprintln("session: nobody serves 'greeter' in this session: start `session serve` first")
+        return 1
+    }
+    return 0
+}
